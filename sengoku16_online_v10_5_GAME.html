@@ -6909,6 +6909,8 @@ async function v105ReportReturn(){
  v103UI.pending=null;
  document.body.classList.remove('v103-reveal-locked');
  if(s592.room?.id!==pending.room||s592.room.spectator)return;
+ v103OfferResults();
+ if(v103UI.pending)return;
  if(s.ended||s592.room.phase==='finished'){
   enhancedUnification();
   return;
