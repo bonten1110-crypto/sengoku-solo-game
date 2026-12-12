@@ -191,7 +191,7 @@ body.ux-app{max-width:none;margin:0 auto;padding:0 0 max(90px,env(safe-area-inse
 .ux-land{cursor:pointer;outline:none}
 .ux-land rect{stroke-width:2.9;paint-order:stroke;transition:fill .26s ease,stroke .18s ease}
 .ux-land :is(text,.ux-map-badge){pointer-events:none}
-.ux-land text{font-size:28px;font-weight:820;text-anchor:middle;fill:#fff8e8;stroke:#151921;stroke-width:3.7;paint-order:stroke}
+.ux-land > text,.ux-map-badge text{font-size:28px;font-weight:820;text-anchor:middle;fill:#fff8e8;stroke:#151921;stroke-width:3.7;paint-order:stroke}
 .ux-land.ux-selected rect,.ux-land:focus rect{stroke:#ffe3a2;stroke-width:7;filter:drop-shadow(0 0 8px #f2b86860)}
 .ux-map-badge circle{fill:#1c2635;stroke:#bf9962;stroke-width:2}
 .ux-map-badge text{font-size:17px;stroke-width:1.5}
@@ -303,7 +303,7 @@ body.ux-app{max-width:none;margin:0 auto;padding:0 0 max(90px,env(safe-area-inse
  .ux-app .ux-entry-grid button{width:auto;font-size:.83rem;padding:8px}
  .ux-command-deck{grid-template-columns:repeat(2,minmax(0,1fr))}
  .ux-report-groups{grid-template-columns:1fr}
- #uxMap .ux-land text{font-size:30px}#uxMap .ux-map-badge text{font-size:18px}
+ #uxMap .ux-land > text{font-size:30px}#uxMap .ux-map-badge text{font-size:18px}
  .ux-app .ux-hud-buttons button{font-size:.78rem;padding:5px 9px}
 }
 @media(max-width:360px){.ux-app .ux-hud-stats strong{font-size:.91rem}.ux-app .ux-hud-stats small{display:block}.ux-atlas-heading h2{font-size:1.15rem}}
@@ -923,7 +923,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .v103-room #uxMap:has([data-ux-land]) { min-height:0; }
 .v103-room .v103-crest { pointer-events:none; }
 .v103-room .v103-crest circle { fill:#111c2a; stroke:#efd189; stroke-width:1.4; }
-.v103-room .v103-crest text { fill:#fff0c9; font-size:13px; font-weight:bold; text-anchor:middle; stroke:none; }
+.v103-room .v103-crest text { fill:#fff0c9; font-size:18px; font-weight:bold; text-anchor:middle; stroke:none; }
 .v103-room #v103LandDetail { min-width:0; }
 .v103-room #v103LandDetail > button { margin-bottom:1rem; min-height:44px; }
 .v103-room .v103-castellans { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 250px),1fr)); gap:.45rem; }
@@ -6629,7 +6629,7 @@ rosterDetails=function(row){
 const v103UI={land:null,pending:null,offered:new Set(),giftId:null,gifting:false};
 const v103Crests=['織','武','上','徳','伊','毛','北','島','長','今','大','最','三','豊','龍','斎'];
 function v103Crest(c,x,y){
- return '<g class="v103-crest" aria-hidden="true"><circle cx="'+x+'" cy="'+y+'" r="12"/><text x="'+x+'" y="'+(y+5)+'">'+(v103Crests[c.d]||'')+'</text></g>';
+ return '<g class="v103-crest" aria-hidden="true"><circle cx="'+x+'" cy="'+y+'" r="18"/><text x="'+x+'" y="'+y+'" dominant-baseline="central">'+(v103Crests[c.d]||'')+'</text></g>';
 }
 function v103CleanLords(){
  if(!v103Version())return;
