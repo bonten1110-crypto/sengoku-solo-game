@@ -977,6 +977,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #v11OrderEditor #options>label:has(+ #strategyType){display:none}
 
 </style><style>
+#v11OrderEditor[data-v12-recruit] #options>.command-hint,#v11OrderEditor[data-v12-recruit] #options>.note{display:none}
+#v11OrderEditor[data-v12-recruit] #options>.muted{margin:.35rem 0;font-size:.82rem}
+#v12EnvoyFields{margin:.35rem 0 .65rem}
+#v12EnvoyFields label{display:block;color:#ffe19b;font-weight:700}
+#v12EnvoyFields details{margin-top:.3rem}
 #v12TraitDialog{width:min(330px,calc(100% - 32px));border-radius:12px;padding:1rem;background:#172233;color:#f6efdb;border:1px solid #bd9a56}#v12TraitDialog::backdrop{background:#0007}
 .v12-trait{font:inherit;color:#ffe19b;background:#30283a;border:1px solid #9a794d;padding:.15em .4em;border-radius:.35em;min-height:0}
 .v12-formations{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.45rem 0}.v12-formations article{border:1px solid #786952;border-radius:.45rem;padding:.45rem;min-width:0;text-align:center}
@@ -7349,6 +7354,7 @@ function v11OrderLocked(){
 function v11ShowOrder(kind,preferred){
  if(v11OrderLocked())return;
  const panel=$('v11OrderEditor');
+ panel.toggleAttribute('data-v12-recruit',v12Rules()&&kind==='recruit');
  delete panel.dataset.v12Target;
  if($('v11OrderChoices').open)$('v11OrderChoices').close();
  if($('v11OrderQueue').open)$('v11OrderQueue').close();
@@ -7753,10 +7759,11 @@ function v12RecruitChoice(from,c){
  const group=existing||document.createElement('div');
  group.id='v12EnvoyFields';group.dataset.key=key;
  const odds=x=>x.min===x.max?x.min+'％':x.min+'〜'+x.max+'％';
- group.innerHTML='<label for="v12Envoy">口説き役</label><select id="v12Envoy">'+choices.map(({o,range})=>
+ group.innerHTML='<label for="v12Envoy">口説き役を選ぶ</label><select id="v12Envoy">'+choices.map(({o,range})=>
   '<option value="'+uxEscape(o.name)+'">'+uxEscape(o.name)+'　'+odds(range)+'（相性＋'+range.affinity+'％）</option>').join('')+
+  (choices.length?'':'<option value="">この領地に口説き役がいません</option>')+
   '</select><details><summary>相性の内訳</summary><p id="v12EnvoyAffinity"></p></details>';
- if(!existing)$('recruitInfo').after(group);
+ if(!existing)arg.after(group);
  const picker=$('v12Envoy');
  if(choices.some(({o})=>o.name===keep))picker.value=keep;
  const refresh=()=>{
