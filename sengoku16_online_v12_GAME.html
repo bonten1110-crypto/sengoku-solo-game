@@ -1907,13 +1907,22 @@ function v12Recruiters(c) {
  if(leaderHere(c))available.push({name:daimyo[c.d],v:s.daimyoStats?.[c.d]||base[c.d],tacticalAffinity:s.v103DaimyoSkills?.[c.d]});
  return available;
 }
+// Existing rooms already have retainer values. A stable fallback covers
+// daimyo that were created before they received an explicit value.
+function v12RecruitSpreadFallback(envoy){
+ const affinity=v103Skills(envoy).flat();
+ let seed=0;
+ for(const char of envoy.name)seed=(seed*31+char.codePointAt(0))>>>0;
+ for(const value of affinity)seed=(seed*31+value)>>>0;
+ return seed%18;
+}
 function v12RecruitPreview(c, candidate, envoy) {
  const [lead,might,wit,politics]=national(c);
  const [el,em,ew,ep]=envoy?.v||[0,0,0,0];
  const affinity=envoy?v103Skills(candidate).reduce((sum,plans,side)=>
   sum+plans.filter((plan,index)=>plan===v103Skills(envoy)[side][index]).length*10,0):0;
  const raw=(politics+lead/2+wit/2+might/3)/11+(ep+(el+em+ew)/10)/6+affinity;
- const margin=s.v12RecruitSpreads?.[candidate.name]??candidate.recruitSpread??0;
+ const margin=envoy?s.v12RecruitSpreads?.[envoy.name]??s.v12OwnRecruitSpreads?.[envoy.name]??v12RecruitSpreadFallback(envoy):0;
  return {raw,margin,affinity,min:v12Rate(raw-margin),max:v12Rate(raw+margin)};
 }
 function v12RecruitEnvoy(c,candidate,name) {
@@ -7738,11 +7747,11 @@ function v12RecruitChoice(from,c){
  const candidate=arg?.value!==''?candidatePool(from)[Number(arg?.value)]:null;
  if(!candidate)return;
  const existing=$('v12EnvoyFields'), keep=$('v12Envoy')?.value;
- const key=from+':'+candidate.name+':'+v12Recruiters(c).map(o=>o.name+o.v.join('/')).join('|');
+ const choices=v12Recruiters(c).map(o=>({o,range:v12RecruitPreview(c,candidate,o)}));
+ const key=JSON.stringify([from,candidate.name,choices.map(({o,range})=>[o.name,range.min,range.max,range.affinity])]);
  if(existing?.dataset.key===key)return;
  const group=existing||document.createElement('div');
  group.id='v12EnvoyFields';group.dataset.key=key;
- const choices=v12Recruiters(c).map(o=>({o,range:v12RecruitPreview(c,candidate,o)}));
  const odds=x=>x.min===x.max?x.min+'％':x.min+'〜'+x.max+'％';
  group.innerHTML='<label for="v12Envoy">口説き役</label><select id="v12Envoy">'+choices.map(({o,range})=>
   '<option value="'+uxEscape(o.name)+'">'+uxEscape(o.name)+'　'+odds(range)+'（相性＋'+range.affinity+'％）</option>').join('')+
