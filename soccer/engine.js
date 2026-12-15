@@ -1,9 +1,9 @@
-import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js';
+import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=011';
 import {
   SAVE_VERSION, limit, roundTo, mean, random, integer, shuffle, createWorld,
   addPerson, makeManager, clubOf, positionRating, suitability, teamRoster, salaryFor, marketValue,
   ranking, clearStanding, addToClub, initializeSeason, gameClock, formatMoney
-} from './world.js';
+} from './world.js?v=011';
 import {simulateMatch, recoverTick} from './matches.js';
 
 export {POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, clubOf, positionRating, ranking, formatMoney, marketValue};

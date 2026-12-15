@@ -96,3 +96,14 @@ details {padding-top:5px}
   .score-box{padding:12px 5px}
   .compact-col{display:none}
 }
+
+.club-link { background:transparent; border:0; padding:5px 4px; text-align:left; max-width:100%; overflow-wrap:anywhere; color:#185947; text-decoration:underline; text-underline-offset:3px; }
+.club-group { margin-top:13px; }
+.club-group h3 { color:#255d50; font-size:.8rem; margin-bottom:3px; }
+.roster-player { border-bottom:1px solid #e8efe9; }
+.roster-player summary { padding:11px 1px; min-height:44px; }
+.roster-player .stats-grid { margin:3px 0 12px; }
+.ability-elite { background:#fff0cc; color:#604100; }
+.ability-high { background:#e0f2e5; color:#185238; }
+.ability-mid { background:#e8f1fb; color:#244c72; }
+.ability-base { background:#edf0f1; color:#344850; }

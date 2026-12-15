@@ -1,7 +1,7 @@
 import {
   POSITIONS, STATS, PROFILE, STYLES, FORMATIONS, TACTICS, GROWTH, PRIORITIES, REGIONS,
-  CLUB_SUFFIX, RECRUIT, SPEND, SALES, POLICIES, FLEX, FAMILY, FIRST
-} from './data.js';
+  CLUB_NAMES, CLUB_SUFFIX, RECRUIT, SPEND, SALES, POLICIES, FLEX, FAMILY, FIRST
+} from './data.js?v=011';
 
 export const SAVE_VERSION = 1;
 export const limit = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -103,7 +103,7 @@ export function makeManager(g,previous=null) {
 
 export function freshWorld(seed) {
   return {
-    v:SAVE_VERSION, seed:seed>>>0, season:1, nextPlayer:1,
+    v:SAVE_VERSION, clubNamesVersion:1, seed:seed>>>0, season:1, nextPlayer:1,
     players:{}, clubs:[], userId:null, cursor:0, schedule:[], cup:[], playoff:[],
     window:null, initialOffers:[], history:[], inbox:[], latest:[], journal:[],
     retired:[], cpuArchive:[]
@@ -114,6 +114,38 @@ export function addPerson(g, options) {
   const person=makePerson(g,options);
   g.players[person.id]=person;
   return person;
+}
+
+export function upgradeClubNames(g) {
+  if (g.clubNamesVersion === 1) return;
+  const renamed = new Map();
+  for (const club of g.clubs) {
+    const oldName = REGIONS[club.id % 20] + ' ' + CLUB_SUFFIX[Math.floor(club.id / 20)];
+    const newName = CLUB_NAMES[club.id];
+    if (club.name !== oldName || !newName) continue;
+    renamed.set(oldName, newName);
+    club.name = newName;
+  }
+  const updateName = name => renamed.get(name) ?? name;
+  const updateMessage = message => {
+    for (const [oldName,newName] of renamed) message = message.replaceAll(oldName,newName);
+    return message;
+  };
+  for (const notice of g.inbox) notice.message = updateMessage(notice.message);
+  for (const season of g.journal) {
+    season.champion = updateName(season.champion);
+    season.cup = updateName(season.cup);
+    season.up = season.up.map(updateMessage);
+    season.down = season.down.map(updateMessage);
+    for (const row of season.standing) row.name = updateName(row.name);
+  }
+  g.clubNamesVersion = 1;
+}
+
+export function clubReputation(club) {
+  const labels = ['新興','地域密着','地域の有力クラブ','成長株','中堅','上位常連','有力','名門','強豪名門','最高峰'];
+  const index = Math.min(9, Math.floor(limit((club.prestige - 12) / 86, 0, 1) * 10));
+  return { level:index+1, label:labels[index] };
 }
 
 export function clubOf(g,p) {
@@ -175,7 +207,7 @@ export function createWorld(seed, setup) {
     const location=i%20;
     const mod=weights[i];
     const club={
-      id:i,name:REGIONS[location]+' '+CLUB_SUFFIX[tier-1],region:location,div:tier,
+      id:i,name:CLUB_NAMES[i],region:location,div:tier,
       prestige:limit(88-(tier-1)*18+integer(g,-8,8),12,98),
       facility:limit(81-(tier-1)*17+integer(g,-14,11),22,98),
       bank:[94000,54000,28000,15500][tier-1]+integer(g,-6300,6900),
