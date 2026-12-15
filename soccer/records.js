@@ -39,6 +39,17 @@ export function careerFor(g,id){
   return entries;
 }
 
+export function careerYears(g,p){
+  if(Number.isInteger(p.careerStart)&&p.careerStart>=1)return {start:p.careerStart,estimated:false};
+  const seasons=[
+    ...Object.keys(g.ledger??{}).filter(year=>g.ledger[year]?.[p.id]).map(Number),
+    ...(p.salaryHistory??[]).map(r=>r.season),
+    p.seasonGrowth?.season,
+    Number.isFinite(p.contract?.start)?Math.floor(p.contract.start/2)+1:null
+  ].filter(year=>Number.isInteger(year)&&year>=1);
+  return {start:seasons.length?Math.min(...seasons):g.season,estimated:true};
+}
+
 export function average(stats){return stats.rated?stats.points/stats.rated/10:null;}
 export function rate(yes,total){return total ? yes/total*100 : null;}
 

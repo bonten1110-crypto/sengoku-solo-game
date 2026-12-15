@@ -77,7 +77,7 @@ export function makePerson(g, options = {}) {
   const alternate = {GK:null,CB:'DM',SB:'WG',DM:'CB',CM:'DM',AM:'CM',WG:'AM',CF:'AM'}[pos];
   return {
     id, name:options.name ?? (FAMILY[Number(id) % FAMILY.length]+' '+FIRST[Math.floor(Number(id)/FAMILY.length+Number(id)*19) % FIRST.length]),
-    age,pos,style,stats, growth,talent, learning:pick(g,Object.keys(STATS)),
+    careerStart:g.season,age,pos,style,stats, growth,talent, learning:pick(g,Object.keys(STATS)),
     rain:integer(g,-8,10), snow:integer(g,-8,10), nerve:integer(g,-7,10),
     preference:integer(g,0,PRIORITIES.length-1), discipline:integer(g,0,100),
     familiarity:alternate ? {[pos]:1,[alternate]:.57} : {GK:1},

@@ -4,10 +4,10 @@ import {
   closeWindow, nextEvent, retireUser, counterOffer, pitch, startCareer, setTraining, speakToManager,
   buyCareerService, currentHalf, clubOf, marketValue, positionRating, publicClubSummary, ranking, formatMoney,
   migrateCareer, clubBudget, depthChart, resolveClubOffer, forecast, upcomingPair, canRequestLoan, requestContractLoan
-} from './engine.js?v=12';
-import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=12';
+} from './engine.js?v=121';
+import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=121';
 
-import {FIELDS, RANK_METRICS, careerFor, leaderboard, average, rate, ratingBand} from './records.js?v=11';
+import {FIELDS, RANK_METRICS, careerFor, careerYears, leaderboard, average, rate, ratingBand} from './records.js?v=121';
 import {CONSULT_TOPICS, managerReply} from './consult.js?v=12';
 import {guide} from './guide.js?v=12';
 
@@ -425,7 +425,7 @@ function playerView(p){
     '<section class="panel"><h2>選手の状態</h2><div class="stats-grid">'+item('現在の年俸',p.contract?formatMoney(p.contract.salary):'—')+
     item('自己最高年俸',formatMoney(p.bestSalary))+item('所持金',formatMoney(p.cash))+item('試合経験',fmt(p.experience))+item('現在の疲労度',fmt(fatigueOf(p))+' / 100')+
     '</div>'+(p.salaryHistory?.length?'<details><summary>年俸の推移</summary><ul class="list">'+
-      p.salaryHistory.map(r=>'<li>'+r.season+'年目　'+words(game.clubs[r.club].name)+'　'+formatMoney(r.salary)+'</li>').join('')+'</ul></details>':'')+
+      p.salaryHistory.map(r=>'<li>'+careerYearLabel(p,r.season)+'　'+words(game.clubs[r.club].name)+'　'+formatMoney(r.salary)+'</li>').join('')+'</ul></details>':'')+
     '</section></div>'+
     '<section class="panel"><h2>能力値</h2><div class="stats-grid">'+Object.entries(STATS).map(([k,v])=>abilityItem(v,p.stats[k])).join('')+'</div></section>'+
     growthView(p)+careerView(p)+'<section class="panel"><h2>連携</h2>'+connectionView(p)+'</section>'+services(p)+
@@ -444,12 +444,16 @@ function growthItems(changes){
   ).join('')+'</div>';
 }
 
+function careerYearLabel(p,season,dating=careerYears(game,p)){
+  return (dating.estimated?'記録上の':'')+Math.max(1,season-dating.start+1)+'年目';
+}
+
 function growthView(p){
   const growth=p.seasonGrowth;
   if(!growth)return '<section class="panel"><h2>シーズンの成長</h2><p class="muted">半シーズンが終わると、成長の記録が出ます。</p></section>';
   const changes=Object.keys(STATS).map((key,i)=>({key,change:(growth.delta?.[i]||0)/100}))
     .filter(x=>x.change!==0).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
-  return '<section class="panel"><h2>'+growth.season+'年目の成長累計</h2>'+
+  return '<section class="panel"><h2>'+careerYearLabel(p,growth.season)+'の成長累計</h2>'+
     (changes.length?growthItems(changes.slice(0,6))+
       (changes.length>6?'<details><summary>すべての変化</summary>'+growthItems(changes.slice(6))+'</details>':''):
       '<p class="muted">能力に変化はありませんでした。</p>')+'</section>';
@@ -457,6 +461,7 @@ function growthView(p){
 
 function careerView(p){
   const rows=careerFor(game,p.id);
+  const dating=careerYears(game,p);
   const mine=rows.filter(row=>row.season===game.season&&row.kind===0);
   const based=mine.reduce((n,r)=>n+r.stats.rated,0);
   const current=mine[0];
@@ -468,7 +473,7 @@ function careerView(p){
 
     (rows.length?rows.map(r=>{
       const stats=r.stats;
-      return '<details class="record-row"><summary>'+r.season+'年目　'+r.age+'歳　'+
+      return '<details class="record-row"><summary>'+careerYearLabel(p,r.season,dating)+'　'+r.age+'歳　'+
         words(game.clubs[r.club].name)+'　'+words(competitionLabel[r.kind])+'　'+r.division+'部</summary>'+
         '<p class="muted">'+stats.apps+'試合（先発'+stats.starts+'）　'+stats.goals+'得点　'+stats.assists+'アシスト　平均 '+
         (average(stats)?.toFixed(1)??'—')+'</p>'+statDetails(stats)+'</details>';

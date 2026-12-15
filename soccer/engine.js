@@ -5,7 +5,7 @@ import {
   SAVE_VERSION, limit, roundTo, mean, random, integer, shuffle, createWorld,
   addPerson, makeManager, clubOf, positionRating, suitability, teamRoster, salaryFor, marketValue,
   ranking, clearStanding, addToClub, initializeSeason, gameClock, formatMoney
-} from './world.js?v=12';
+} from './world.js?v=121';
 import {simulateMatch, recoverTick, chooseLineup, fatigueOf} from './matches.js?v=12';
 
 export {POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, clubOf, positionRating, ranking, formatMoney, marketValue};
@@ -97,6 +97,7 @@ function commitSigning(g,p,offer,clock) {
     if(offer.startBonus)p.contract.startBonus=offer.startBonus;
     if(offer.clauses)p.contract.clauses={...offer.clauses};
     p.contract.seasonMinutes=0;
+    p.latestSalary=offer.salary;
     if(extras.signing){c.bank-=extras.signing;p.cash+=extras.signing;}
     (p.salaryHistory??=[]).unshift({season:g.season,club:c.id,salary:offer.salary});
   }
@@ -228,6 +229,7 @@ function expireAndReturn(g,clock) {
   for(const p of Object.values(g.players)) {
     if(p.retired||!p.contract) continue;
     if(p.contract.expires<=clock) {
+      p.latestSalary=p.contract.salary;
       unlink(g,p);p.contract=null;p.loan=null;
       if(p.id===g.userId) notify(g,'契約満了。現在は無所属です。');
       continue;
@@ -585,7 +587,7 @@ function retirement(g,p,controlled=false) {
   if(controlled) g.retired.unshift(p.id);
   else {
     g.cpuArchive??=[];
-    g.cpuArchive.unshift({id:p.id,name:p.name,age:p.age,pos:p.pos,stats:p.stats,totals:p.totals});
+    g.cpuArchive.unshift({id:p.id,name:p.name,age:p.age,careerStart:p.careerStart,pos:p.pos,stats:p.stats,totals:p.totals});
     delete g.players[p.id];
   }
 }
