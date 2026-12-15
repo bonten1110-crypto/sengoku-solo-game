@@ -107,3 +107,15 @@ details {padding-top:5px}
 .ability-high { background:#e0f2e5; color:#185238; }
 .ability-mid { background:#e8f1fb; color:#244c72; }
 .ability-base { background:#edf0f1; color:#344850; }
+
+.grade { display:inline-block; border-radius:6px; padding:2px 6px; font-weight:760; white-space:nowrap; font-size:.85em; }
+.grade-purple { color:#532574; background:#f0e1f9; }
+.grade-blue { color:#1e4f7a; background:#e2effa; }
+.grade-green { color:#145338; background:#dcefe4; }
+.grade-yellow { color:#624900; background:#fff0bb; }
+.grade-orange { color:#7d3e12; background:#ffe7d1; }
+.grade-red { color:#79242d; background:#f9e1e6; }
+.record-row, .forecast { border-top:1px solid var(--line); margin-top:8px; padding-top:7px; }
+.forecast { font-size:.88rem; }
+.talks { list-style:decimal; padding-left:1.35em; }
+.guide-list h3 { margin-bottom:3px; }

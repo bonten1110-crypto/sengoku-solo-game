@@ -1,7 +1,7 @@
 import {
   POSITIONS, STATS, PROFILE, STYLES, FORMATIONS, TACTICS, GROWTH, PRIORITIES, REGIONS,
   CLUB_NAMES, CLUB_SUFFIX, RECRUIT, SPEND, SALES, POLICIES, FLEX, FAMILY, FIRST
-} from './data.js?v=011';
+} from './data.js?v=10';
 
 export const SAVE_VERSION = 1;
 export const limit = (v, min, max) => Math.max(min, Math.min(max, v));

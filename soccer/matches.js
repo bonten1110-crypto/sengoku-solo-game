@@ -1,5 +1,6 @@
-import {FORMATIONS, TACTICS, STATS} from './data.js';
-import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js';
+import {blankStats,recordAppearance} from './records.js?v=10';
+import {FORMATIONS, TACTICS, STATS} from './data.js?v=10';
+import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=10';
 
 const lanes = {GK:0,CB:1,SB:1,DM:2,CM:2,AM:3,WG:3,CF:4};
 const weatherNames = ['晴れ','曇り','雨','雪'];
@@ -45,7 +46,7 @@ export function chooseLineup(g,c,other) {
     const choice=pool.map(p=>({p,value:candidate(g,p,c,role,adjacent)}))
       .reduce((best,next)=>next.value>best.value?next:best).p;
     used.add(choice.id);
-    const entry={p:choice,role,from:0,to:90,goals:0,assists:0,reads:0};
+    const entry={p:choice,role,from:0,to:90,goals:0,assists:0,reads:0,stats:blankStats()};
     startersHelper.push(entry);
     return [entry];
   });
@@ -66,7 +67,7 @@ function assemble(g,c,other,isCup) {
     if(!best) break;
     out.to=58+i*10;
     line.used.add(best.id);
-    players.push({p:best,role:out.role,from:out.to,to:90,goals:0,assists:0,reads:0});
+    players.push({p:best,role:out.role,from:out.to,to:90,goals:0,assists:0,reads:0,stats:blankStats()});
   }
   return {...line,players};
 }
@@ -113,7 +114,18 @@ function attack(g,line,defense,c,other,weather,big,home) {
     const keeper=defense.starters.find(e=>e.role==='GK');
     const keeping=keeper ? keeper.p.stats.reflex*.65+keeper.p.stats.handling*.35 : 23;
     const chance=limit(.185 + balance*.12+(finish-49)*.0033-(keeping-61)*.0028+creatorBonus+climate*.0024,.052,.43);
-    if(random(g)<chance){
+    const attempt=random(g);
+    shooter.stats.shots++;
+    const onTarget=attempt<Math.min(.84,chance+.24+finish*.001);
+    if(onTarget){
+      shooter.stats.target++;
+      if(keeper){
+        keeper.stats.faced++;
+        if(attempt>=chance) keeper.stats.saves++;
+      }
+    }
+    if(creator){creator.stats.chances++;creator.stats.passes++;creator.stats.complete++;}
+    if(attempt<chance){
       shooter.goals++;
       if(creator) creator.assists++;
       events.push({minute,name:shooter.p.name,assist:creator?.p.name??null,club:c.id,kind:'goal'});
@@ -157,7 +169,26 @@ function chanceOfBreakthrough(g,p,e,grade,big) {
   return STATS[key]+' ＋'+roundTo(p.stats[key]-before);
 }
 
-function updateParticipants(g,line,c,other,won,drew,weather,big) {
+function playOpenField(g,line){
+  for(const e of line.players){
+    const available=(e.to-e.from)/90;
+    const p=e.p;
+    const exchanges=Math.round(available*(lanes[e.role]===2?45:e.role==='GK'?15:29)*(.65+random(g)*.7));
+    for(let i=0;i<exchanges;i++){
+      e.stats.passes++;
+      if(random(g)<limit(.46+p.stats.passing*.0043,.52,.92)) e.stats.complete++;
+    }
+    const actions=Math.round(available*(lanes[e.role]<=2&&e.role!=='GK'?8:3)*(.62+random(g)*.8));
+    for(let i=0;i<actions;i++){
+      const r=random(g);
+      if(r<p.stats.tackle*.0034)e.stats.tackles++;
+      else if(r<.24+p.stats.reading*.0044)e.stats.interceptions++;
+      else if(lanes[e.role]===1&&r<.85)e.stats.clearances++;
+    }
+  }
+}
+
+function updateParticipants(g,line,c,won,drew,weather,big,kind,conceded) {
   const listed=new Map(line.players.map(e=>[e.p.id,e]));
   const performances={};
   for(const p of line.roster) {
@@ -170,11 +201,15 @@ function updateParticipants(g,line,c,other,won,drew,weather,big) {
         !FORM_SLOT(line.formation,p.pos)?'この布陣では本職の枠が少ない。':'戦術との相性や直近の出来を踏まえ、別の選手を起用。';
     } else {
       const minutes=e.to-e.from;
-      const impact=(won ? .32 : drew ? .08 : -.22) + (e.goals*.59+e.assists*.36+e.reads*.055);
+      const impact=(won ? .32 : drew ? .08 : -.22)+e.goals*.59+e.assists*.36+
+        e.stats.saves*.135+e.stats.chances*.11+e.stats.tackles*.059+e.stats.interceptions*.057+
+        (e.role==='GK'?-.12*conceded:0);
       const weatherFit=weather===2?p.rain:weather===3?p.snow:0;
       const jitter=(random(g)-.51)*1.22;
       const rating=roundTo(limit(6.04+impact+jitter+(quality(e,c,weather,big)-65)*.012,4.2,10));
-      mark={minutes,start:e.from===0,rating,goals:e.goals,assists:e.assists,position:e.role,
+      Object.assign(e.stats,{apps:1,starts:+(e.from===0),minutes,goals:e.goals,assists:e.assists,
+        clean:+(e.role==='GK'&&conceded===0&&minutes===90)});
+      mark={minutes,start:e.from===0,rating,goals:e.goals,assists:e.assists,position:e.role,stats:e.stats,
         reason:e.from===0?(tacticRating(p,c,e.role)>68?'得意なプレーが今節の戦術に合い、先発。':'コンディションと役割を踏まえて先発。'):'途中から投入。'};
       if(weatherFit>=7 && rating>=6.8) mark.weatherBonus=weatherNames[weather]+'でも持ち味を発揮した。';
       p.form=roundTo(p.form*.78+rating*.22,2);
@@ -185,6 +220,7 @@ function updateParticipants(g,line,c,other,won,drew,weather,big) {
       }
       p.experience=roundTo(limit(p.experience+minutes/90*(big?1.34:1)*.21,0,100),2);
       p.familiarity[e.role]=roundTo(limit((p.familiarity[e.role]||.12)+minutes*.00029,0,1),3);
+      if(e.from===0) p.periodBonus=(p.periodBonus||0)+(p.contract?.startBonus||0);
       p.totals.played++; if(e.from===0) p.totals.starts++;
       p.totals.minutes+=minutes;p.totals.goals+=e.goals;p.totals.assists+=e.assists;
       p.period.minutes+=minutes;p.period.games++;p.period.grades+=rating;
@@ -192,6 +228,7 @@ function updateParticipants(g,line,c,other,won,drew,weather,big) {
       if(e.assists) p.period.actions.vision=(p.period.actions.vision||0)+e.assists;
       const special=chanceOfBreakthrough(g,p,e,rating,big);
       if(special) mark.breakthrough=special;
+      recordAppearance(g,p,c,kind,mark);
     }
     p.last=mark;
     performances[p.id]=mark;
@@ -205,6 +242,15 @@ function FORM_SLOT(formation,pos) { return FORMATIONS[formation].includes(pos); 
 function recordTable(home,away,h,a){
   home.table.p++;away.table.p++;
   home.table.gf+=h;home.table.ga+=a;away.table.gf+=a;away.table.ga+=h;
+  for(const [club,scored,against,venue] of [[home,h,a,'home'],[away,a,h,'away']]){
+    const t=club.table;
+    t.clean=(t.clean||0)+ +(against===0);
+    t[venue]=(t[venue]||0)+(scored>against?3:scored===against?1:0);
+    t.streakWin=scored>against?(t.streakWin||0)+1:0;
+    t.streakUnbeaten=scored>=against?(t.streakUnbeaten||0)+1:0;
+    t.bestWin=Math.max(t.bestWin||0,t.streakWin);
+    t.bestUnbeaten=Math.max(t.bestUnbeaten||0,t.streakUnbeaten);
+  }
   if(h===a){ home.table.d++;away.table.d++;home.table.pts++;away.table.pts++; }
   else{
     const win=h>a?home:away,loss=h>a?away:home;
@@ -233,12 +279,28 @@ export function simulateMatch(g,pair,kind) {
     penalties=winner===home.id?[lower+1,lower]:[lower,lower+1];
   }
   if(!cup) recordTable(home,away,hg,ag);
+  playOpenField(g,h);playOpenField(g,a);
+  const category=kind==='league'?0:kind==='cup'?1:2;
   const performances={
-    ...updateParticipants(g,h,home,away,winner===home.id,tied&&winner===null,weather,big),
-    ...updateParticipants(g,a,away,home,winner===away.id,tied&&winner===null,weather,big)
+    ...updateParticipants(g,h,home,winner===home.id,tied&&winner===null,weather,big,category,ag),
+    ...updateParticipants(g,a,away,winner===away.id,tied&&winner===null,weather,big,category,hg)
   };
-  return {home:home.id,away:away.id,hg,ag,winner,penalties,weather:weatherNames[weather],derby,
-    formations:[h.formation,a.formation], goals:[...hEvents,...aEvents].sort((x,y)=>x.minute-y.minute),performances};
+  const entries=Object.entries(performances).filter(([,p])=>p.minutes);
+  const highlights=entries.sort((a,b)=>b[1].rating-a[1].rating).slice(0,3)
+    .map(([id,mark])=>({id,name:g.players[id].name,rating:mark.rating,stats:mark.stats}));
+  const scorers=[...hEvents,...aEvents].sort((x,y)=>x.minute-y.minute);
+  const winnerName=winner===null?'':g.clubs[winner].name;
+  const last=scorers.at(-1);
+  const short=penalties?'90分で決着せず、PK戦へ。':
+    hg===0&&ag===0?'両チームともゴールを割れず、無得点で終了した。':
+    hg===ag?'両チームが得点を重ねたが、勝ち越し点は生まれなかった。':
+    scorers[0]?.club!==winner?'先に失点した '+winnerName+' が逆転した。':
+    Math.abs(hg-ag)>=3?winnerName+' が攻撃で上回り、得点差を広げた。':
+    Math.abs(hg-ag)===1&&last?.minute>=75?winnerName+' が '+last.minute+'分のゴールで接戦を制した。':
+    Math.abs(hg-ag)===1?'1点差の接戦を '+winnerName+' が制した。':
+    winnerName+' が2点差で勝利した。';
+  return {home:home.id,away:away.id,hg,ag,winner,penalties,weather:weatherNames[weather],derby,short,highlights,
+    formations:[h.formation,a.formation], goals:scorers,performances};
 }
 
 export function recoverTick(g, overnight=false) {
