@@ -1,0 +1,243 @@
+import {
+  POSITIONS, STATS, PROFILE, STYLES, FORMATIONS, TACTICS, GROWTH, PRIORITIES, REGIONS,
+  CLUB_SUFFIX, RECRUIT, SPEND, SALES, POLICIES, FLEX, FAMILY, FIRST
+} from './data.js';
+
+export const SAVE_VERSION = 1;
+export const limit = (v, min, max) => Math.max(min, Math.min(max, v));
+export const roundTo = (v, places = 1) => Number(v.toFixed(places));
+export const mean = values => values.reduce((a,b) => a+b, 0) / Math.max(1, values.length);
+
+export function random(g) {
+  g.seed = (g.seed + 0x6d2b79f5) >>> 0;
+  let t = g.seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export const integer = (g,a,b) => Math.floor(random(g) * (b-a+1)) + a;
+export const pick = (g,list) => list[integer(g,0,list.length-1)];
+
+export function shuffle(g, entries) {
+  const copy = [...entries];
+  for (let i=copy.length-1; i>0; i--) {
+    const j = integer(g,0,i);
+    [copy[i],copy[j]] = [copy[j],copy[i]];
+  }
+  return copy;
+}
+
+export function positionRating(p, pos = p.pos) {
+  const fit = p.familiarity[pos] || 0;
+  return mean(PROFILE[pos].map(key => p.stats[key])) * (0.76 + fit * 0.24);
+}
+
+export function tacticRating(p, c, pos = p.pos) {
+  const t = TACTICS[c.manager.tactic].slice(1);
+  if (pos === 'GK') return positionRating(p,pos) * .82 + p.stats.kick * .18;
+  return mean(t.map(key => p.stats[key]));
+}
+
+export function suitability(p,c,pos=p.pos) {
+  return positionRating(p,pos) * .76 + tacticRating(p,c,pos) * .24;
+}
+
+export function makePerson(g, options = {}) {
+  const id = String(g.nextPlayer++);
+  const age = options.age ?? integer(g,16,35);
+  const pos = options.pos ?? pick(g,POSITIONS);
+  const style = options.style ?? integer(g,0,4);
+  const original = STYLES[pos][style];
+  const starting = age <= 18;
+  const startingBase = 36 + (age-16)*2;
+  const baseline = starting ? startingBase : options.base ?? integer(g,37,59);
+  const keys = Object.keys(STATS);
+  const stats = Object.fromEntries(keys.map(key=>[key,baseline]));
+  for (const key of PROFILE[pos]) stats[key] += 9;
+  for (const key of original.slice(1)) stats[key] += 8;
+  if (!starting) {
+    for (const key of keys) stats[key] = limit(stats[key]+integer(g,-4,4),1,96);
+  } else {
+    const variation = shuffle(g,keys);
+    for (let i=0;i+1<variation.length;i+=2) {
+      const amount = integer(g,-3,3);
+      stats[variation[i]] += amount;
+      stats[variation[i+1]] -= amount;
+    }
+  }
+  if (options.legacy && starting) {
+    const improved = original[1];
+    const tradeoff = keys.find(key=>key!==improved && !PROFILE[pos].includes(key));
+    stats[improved] = roundTo(stats[improved] + .2);
+    stats[tradeoff] = roundTo(stats[tradeoff] - .2);
+  }
+  const growth = integer(g,0,GROWTH.length-1);
+  const talentRoll = random(g);
+  const talent = talentRoll < .012 ? 1.72 : .35 + talentRoll * .92;
+  const alternate = {GK:null,CB:'DM',SB:'WG',DM:'CB',CM:'DM',AM:'CM',WG:'AM',CF:'AM'}[pos];
+  return {
+    id, name:options.name ?? (FAMILY[Number(id) % FAMILY.length]+' '+FIRST[Math.floor(Number(id)/FAMILY.length+Number(id)*19) % FIRST.length]),
+    age,pos,style,stats, growth,talent, learning:pick(g,Object.keys(STATS)),
+    rain:integer(g,-8,10), snow:integer(g,-8,10), nerve:integer(g,-7,10),
+    preference:integer(g,0,PRIORITIES.length-1), discipline:integer(g,0,100),
+    familiarity:alternate ? {[pos]:1,[alternate]:.57} : {GK:1},
+    experience:starting ? integer(g,0,5) : integer(g,16,95), form:6, energy:100, injured:0,
+    club:null, contract:null, training:'balanced', load:'normal', cash:0, bestSalary:0, specialAt:-1,
+    totals:{played:0,starts:0,minutes:0,goals:0,assists:0},
+    period:{minutes:0, games:0, grades:0, actions:{}}, origin:null, requested:null,
+    last:null, retired:false
+  };
+}
+
+export function makeManager(g,previous=null) {
+  const formations = Object.keys(FORMATIONS);
+  const form = pick(g,formations);
+  const name = pick(g,FAMILY)+' '+pick(g,FIRST);
+  return {
+    name:name===previous?.name ? name+' 太郎' : name,
+    tactic:integer(g,0,TACTICS.length-1), policy:integer(g,0,POLICIES.length-1),
+    flexibility:integer(g,0,FLEX.length-1), form, alternative:pick(g,formations.filter(f=>f!==form)),
+    tone:integer(g,0,2)
+  };
+}
+
+export function freshWorld(seed) {
+  return {
+    v:SAVE_VERSION, seed:seed>>>0, season:1, nextPlayer:1,
+    players:{}, clubs:[], userId:null, cursor:0, schedule:[], cup:[], playoff:[],
+    window:null, initialOffers:[], history:[], inbox:[], latest:[], journal:[],
+    retired:[], cpuArchive:[]
+  };
+}
+
+export function addPerson(g, options) {
+  const person=makePerson(g,options);
+  g.players[person.id]=person;
+  return person;
+}
+
+export function clubOf(g,p) {
+  return p.club===null ? null : g.clubs[p.club];
+}
+
+export function teamRoster(g, club) {
+  return club.roster.map(id=>g.players[id]).filter(Boolean);
+}
+
+export function formatMoney(amount) {
+  return Math.round(amount).toLocaleString('ja-JP')+'万円';
+}
+
+export function salaryFor(g,p,c) {
+  const standard = [2150,1050,570,315][c.div-1];
+  const score = suitability(p,c);
+  const valuation = standard * limit(.72+(score-(72-(c.div-1)*6))*.033,.50,2.35);
+  return Math.max(110,Math.round(valuation * (.91+random(g)*.18)/10)*10);
+}
+
+export function marketValue(p,c) {
+  const value = positionRating(p);
+  const ageFactor=limit(1.3-(p.age-22)*.033,.43,1.4);
+  const base = Math.max(25,(value-30)**2 * 1.38);
+  return Math.round((base*ageFactor + Math.max(0,p.form-6)*125) * (c ? 1 + (4-c.div)*.2 : .8)/10)*10;
+}
+
+export function clearStanding(c) {
+  c.table={p:0,w:0,d:0,l:0,gf:0,ga:0,pts:0};
+}
+
+export function ranking(g, division) {
+  return g.clubs.filter(c=>c.div===division).sort((a,b) =>
+    b.table.pts-a.table.pts ||
+    (b.table.gf-b.table.ga)-(a.table.gf-a.table.ga) ||
+    b.table.gf-a.table.gf || a.id-b.id);
+}
+
+export function addToClub(g,p,club,terms,moveType='full') {
+  const previous = clubOf(g,p);
+  if (previous && previous.id!==club.id) previous.roster=previous.roster.filter(id=>id!==p.id);
+  if (!club.roster.includes(p.id)) club.roster.push(p.id);
+  p.club=club.id;
+  if (moveType==='full') {
+    p.contract={club:club.id, salary:terms.salary, expires:terms.expires, start:terms.start};
+    p.bestSalary=Math.max(terms.salary,p.bestSalary);
+    p.loan=null;
+    p.origin ??= club.id;
+  }
+}
+
+export function createWorld(seed, setup) {
+  const g=freshWorld(seed);
+  const rosterPositions=['GK','GK','CB','CB','CB','CB','SB','SB','SB','DM','DM','CM','CM','CM','AM','WG','WG','WG','CF','CF'];
+  const weights=shuffle(g, Array.from({length:80},(_,i)=>i));
+  for(let i=0;i<80;i++) {
+    const tier=Math.floor(i/20)+1;
+    const location=i%20;
+    const mod=weights[i];
+    const club={
+      id:i,name:REGIONS[location]+' '+CLUB_SUFFIX[tier-1],region:location,div:tier,
+      prestige:limit(88-(tier-1)*18+integer(g,-8,8),12,98),
+      facility:limit(81-(tier-1)*17+integer(g,-14,11),22,98),
+      bank:[94000,54000,28000,15500][tier-1]+integer(g,-6300,6900),
+      recruit:mod%RECRUIT.length, spend:Math.floor(mod/5)%SPEND.length,
+      sales:Math.floor(mod/20)%SALES.length, manager:makeManager(g),
+      roster:[], priorRank:location+1, record:[], trophies:0
+    };
+    clearStanding(club);
+    g.clubs.push(club);
+    for(const [slot,pos] of rosterPositions.entries()) {
+      const prospect = (slot+i*3)%8===3;
+      const age=prospect?integer(g,17,18):integer(g,19,35);
+      const p=addPerson(g,{age,pos,base:integer(g,54-(tier-1)*6,71-(tier-1)*7)});
+      addToClub(g,p,club,{salary:salaryFor(g,p,club),start:0,expires:integer(g,1,4)*2});
+    }
+  }
+  for(let i=0;i<299;i++) addPerson(g,{age:integer(g,16,36),base:integer(g,30,58)});
+  const person=addPerson(g,setup);
+  g.userId=person.id;
+  return g;
+}
+
+export function fixtures(ids) {
+  const rotated=[...ids];
+  const first=[];
+  for (let r=0;r<ids.length-1;r++) {
+    first.push(rotated.slice(0,rotated.length/2).map((id,i)=>{
+      const pair=[id,rotated[rotated.length-1-i]];
+      return (r+i)%2 ? pair.reverse() : pair;
+    }));
+    rotated.splice(1,0,rotated.pop());
+  }
+  return [...first,...first.map(round=>round.map(([a,b])=>[b,a]))];
+}
+
+function twoDigits(x) { return String(x).padStart(2,'0'); }
+
+export const gameClock = g => (g.season-1)*2;
+export const pairKey = (a,b) => Number(a)<Number(b) ? a+'-'+b : b+'-'+a;
+
+export function initializeSeason(g) {
+  const divs=[1,2,3,4].map(d=>g.clubs.filter(c=>c.div===d));
+  const calendars=divs.map(list=>fixtures(shuffle(g,list.map(c=>c.id))));
+  const first=[],second=[];
+  for(let step=0;step<38;step++) {
+    const list=step<19?first:second;
+    const minute=420+(step%19)*30;
+    const time=twoDigits(Math.floor(minute/60))+':'+twoDigits(minute%60);
+    list.push({kind:'league',step:step+1,time,day:step<19?1:2,pairs:calendars.flatMap(x=>x[step])});
+  }
+  const round=(kind,day,time,label)=>({kind,day,time,label});
+  const lowThree=[...divs[2]].sort((a,b)=>b.priorRank-a.priorRank).slice(0,12);
+  const prelim=[...divs[3],...lowThree].map(c=>c.id);
+  g.cup={pool:shuffle(g,prelim),bye:g.clubs.map(c=>c.id).filter(i=>!prelim.includes(i)),holder:null};
+  g.playoff=[];
+  g.cursor=0;
+  g.schedule=[
+    ...first,round('cup',1,'16:30','カップ戦予選'),round('cup',1,'17:00','カップ戦 1回戦'),
+    round('cup',1,'17:30','カップ戦 2回戦'),round('cup',1,'18:00','カップ戦 ベスト16'),
+    round('window',1,'19:00','シーズン中 移籍期間'),...second,
+    round('cup',2,'16:30','カップ戦 準々決勝'),round('cup',2,'17:00','カップ戦 準決勝'),
+    round('cup',2,'17:30','カップ戦 決勝'),round('semi',2,'18:00','昇格プレーオフ 準決勝'),
+    round('final',2,'18:30','昇格プレーオフ 決勝'),round('window',2,'19:00','シーズン終了 移籍期間')
+  ];
+}

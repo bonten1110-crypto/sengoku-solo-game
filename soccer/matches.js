@@ -1,0 +1,251 @@
+import {FORMATIONS, TACTICS, STATS} from './data.js';
+import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js';
+
+const lanes = {GK:0,CB:1,SB:1,DM:2,CM:2,AM:3,WG:3,CF:4};
+const weatherNames = ['晴れ','曇り','雨','雪'];
+
+function partnership(g, p, other, role, otherRole) {
+  const old=g.bonds[pairKey(p.id,other.id)];
+  if (!old) return 0;
+  const shape=role===otherRole || lanes[role]===lanes[otherRole]?'横':'縦';
+  return old.kind===shape ? Math.min(4,old.value*.48) : Math.min(1.3,old.value*.16);
+}
+
+function candidate(g,p,c,pos,selected) {
+  const policy=c.manager.policy;
+  const preference=policy===0 ? Math.max(0,24-p.age)*.43 :
+    policy===1 ? p.experience*.025 :
+    policy===2 ? (p.form-6)*2.2 : 0;
+  const energyWeight=policy===3 ? .25 : .17;
+  const bond=selected.reduce((best,next)=>Math.max(best,partnership(g,p,next.p,pos,next.role)),0);
+  const appeal=p.requested?.pos===pos && p.requested.until>=g.turn ? Math.max(0,p.form-5)*.55 : 0;
+  return suitability(p,c,pos) + preference + (p.form-6)*2 -
+    (100-p.energy)*energyWeight - (p.injured>0?100:0) + bond + appeal;
+}
+
+function lineStrength(roster, formation) {
+  const roles=FORMATIONS[formation];
+  return mean(roles.map(pos=> Math.max(...roster.filter(p=>p.injured===0).map(p=>(p.familiarity[pos]||0)*(p.energy+60)),0)));
+}
+
+export function chooseLineup(g,c,other) {
+  const roster=teamRoster(g,c);
+  const preferred=c.manager.form;
+  const alt=c.manager.alternative;
+  const variable=c.manager.flexibility;
+  const useAlt=(variable>0 && lineStrength(roster,alt)>lineStrength(roster,preferred)+6)
+    || (variable===2 && other.prestige>c.prestige+22 && g.turn%3===1);
+  const formation=useAlt?alt:preferred;
+  const used=new Set();
+  const startersHelper=[];
+  const starters=FORMATIONS[formation].flatMap(role=>{
+    const pool=roster.filter(p=>!used.has(p.id));
+    if(!pool.length) return [];
+    const adjacent=startersHelper.slice(-4);
+    const choice=pool.map(p=>({p,value:candidate(g,p,c,role,adjacent)}))
+      .reduce((best,next)=>next.value>best.value?next:best).p;
+    used.add(choice.id);
+    const entry={p:choice,role,from:0,to:90,goals:0,assists:0,reads:0};
+    startersHelper.push(entry);
+    return [entry];
+  });
+  return {formation,starters,used,roster};
+}
+
+function assemble(g,c,other,isCup) {
+  const line=chooseLineup(g,c,other);
+  const players=[...line.starters];
+  const subs=isCup?3:2;
+  const outfield=line.starters.filter(e=>e.role!=='GK')
+    .sort((a,b)=>(a.p.energy-(c.manager.policy===3?a.p.age*.25:0))-(b.p.energy-(c.manager.policy===3?b.p.age*.25:0)));
+  for(let i=0;i<subs;i++) {
+    const out=outfield[i];
+    if(!out) break;
+    const pool=line.roster.filter(p=>!line.used.has(p.id)&&!p.injured&&p.pos!=='GK');
+    const best=pool.reduce((winner,p)=>!winner||candidate(g,p,c,out.role,line.starters)>candidate(g,winner,c,out.role,line.starters)?p:winner,null);
+    if(!best) break;
+    out.to=58+i*10;
+    line.used.add(best.id);
+    players.push({p:best,role:out.role,from:out.to,to:90,goals:0,assists:0,reads:0});
+  }
+  return {...line,players};
+}
+
+function weighted(g, list, value) {
+  if(!list.length) return null;
+  const weights=list.map(x=>Math.max(.01,value(x)));
+  let draw=random(g)*weights.reduce((a,b)=>a+b,0);
+  for(let i=0;i<list.length;i++) {
+    draw-=weights[i];
+    if(draw<=0) return list[i];
+  }
+  return list[list.length-1];
+}
+
+function quality(entry,c,weather,big) {
+  const p=entry.p;
+  const climate=weather===2?p.rain:weather===3?p.snow:0;
+  return suitability(p,c,entry.role)+climate*.75+(big?p.nerve*.28:0)+p.experience*.025
+    -(100-p.energy)*.125+(p.form-6)*1.5-(p.injured?13:0);
+}
+
+function aggression(c) {
+  return [.95,1.08,1.03,.89,1.02,1.03,1.01,.98][c.manager.tactic];
+}
+
+function attack(g,line,defense,c,other,weather,big,home) {
+  const events=[];
+  const d=mean(defense.starters.map(e=>quality(e,other,weather,big)));
+  const a=mean(line.starters.map(e=>quality(e,c,weather,big)));
+  const available=Math.max(3,line.starters.length);
+  const balance=limit((a-d)*.027+(home ? .09 : 0),-.90,.85);
+  const chances=limit(Math.round((6.8+balance*4+integer(g,-3,3))*aggression(c)*available/11),1,14);
+  for(let i=0;i<chances;i++) {
+    const minute=integer(g,3,90);
+    const attackers=line.players.filter(e=>e.from<minute&&e.to>=minute&&e.role!=='GK');
+    const shooter=weighted(g,attackers,e=>([.1,.35,1,2.2,4.4][lanes[e.role]])*(e.p.stats.finishing/50));
+    if(!shooter) continue;
+    const creator=weighted(g,attackers.filter(e=>e!==shooter),
+      e=>e.p.stats.passing*(.8+partnership(g,e.p,shooter.p,e.role,shooter.role)*.2));
+    const finish=shooter.p.stats.finishing-shooter.p.stats.composure*.14;
+    const creatorBonus=creator ? partnership(g,creator.p,shooter.p,creator.role,shooter.role)*.009 : 0;
+    const climate=weather===2?shooter.p.rain:weather===3?shooter.p.snow:0;
+    const keeper=defense.starters.find(e=>e.role==='GK');
+    const keeping=keeper ? keeper.p.stats.reflex*.65+keeper.p.stats.handling*.35 : 23;
+    const chance=limit(.185 + balance*.12+(finish-49)*.0033-(keeping-61)*.0028+creatorBonus+climate*.0024,.052,.43);
+    if(random(g)<chance){
+      shooter.goals++;
+      if(creator) creator.assists++;
+      events.push({minute,name:shooter.p.name,assist:creator?.p.name??null,club:c.id,kind:'goal'});
+    }
+    shooter.reads++;
+    if(creator) creator.reads++;
+  }
+  return events;
+}
+
+export function updateBonds(g, line) {
+  const eleven=line.starters;
+  for(let i=0;i<eleven.length;i++){
+    for(let j=i+1;j<eleven.length;j++){
+      const a=eleven[i],b=eleven[j];
+      const aLevel=lanes[a.role],bLevel=lanes[b.role];
+      if(Math.abs(aLevel-bLevel)>1) continue;
+      const key=pairKey(a.p.id,b.p.id);
+      const entry=g.bonds[key]??{value:0,turn:g.turn,kind:aLevel===bLevel?'横':'縦'};
+      const original=entry.value;
+      const complement=Math.abs(a.p.stats.passing-b.p.stats.passing)*.024+
+        Math.abs(a.p.stats.reading-b.p.stats.reading)*.018;
+      const sameVenture=a.role==='CB'&&b.role==='CB'&&a.p.style===4&&b.p.style===4;
+      const clash=(Number(a.p.id)*14359+Number(b.p.id)*677)%7===0;
+      entry.value=roundTo(limit(entry.value+((sameVenture || clash) ? .008 : .052+complement*.065),0,9),3);
+      entry.turn=g.turn;
+      if(entry.value!==original) g.bonds[key]=entry;
+    }
+  }
+}
+
+function chanceOfBreakthrough(g,p,e,grade,big) {
+  if(!big || grade<7.35 || p.age>29 || p.breakthrough===g.season) return null;
+  if(random(g)>.025+p.talent*.041) return null;
+  const actions=e.goals?'finishing':e.assists?'vision':e.role==='GK'?'reflex':e.role==='CB'?'reading':'decisions';
+  const key=actions in p.stats?actions:p.learning;
+  const before=p.stats[key];
+  p.stats[key]=roundTo(Math.min(100,before + .7+p.talent*.75));
+  if(before===p.stats[key]) return null;
+  p.breakthrough=g.season;
+  return STATS[key]+' ＋'+roundTo(p.stats[key]-before);
+}
+
+function updateParticipants(g,line,c,other,won,drew,weather,big) {
+  const listed=new Map(line.players.map(e=>[e.p.id,e]));
+  const performances={};
+  for(const p of line.roster) {
+    const injuredBefore=p.injured;
+    if(injuredBefore>0) p.injured--;
+    const e=listed.get(p.id);
+    let mark={minutes:0,start:false,rating:null,goals:0,assists:0,reason:'今節はローテーションでベンチ。'};
+    if(!e){
+      mark.reason=injuredBefore>0?'回復を優先して欠場。':p.energy<74?'連戦の疲れを考え、今節は休養。':
+        !FORM_SLOT(line.formation,p.pos)?'この布陣では本職の枠が少ない。':'戦術との相性や直近の出来を踏まえ、別の選手を起用。';
+    } else {
+      const minutes=e.to-e.from;
+      const impact=(won ? .32 : drew ? .08 : -.22) + (e.goals*.59+e.assists*.36+e.reads*.055);
+      const weatherFit=weather===2?p.rain:weather===3?p.snow:0;
+      const jitter=(random(g)-.51)*1.22;
+      const rating=roundTo(limit(6.04+impact+jitter+(quality(e,c,weather,big)-65)*.012,4.2,10));
+      mark={minutes,start:e.from===0,rating,goals:e.goals,assists:e.assists,position:e.role,
+        reason:e.from===0?(tacticRating(p,c,e.role)>68?'得意なプレーが今節の戦術に合い、先発。':'コンディションと役割を踏まえて先発。'):'途中から投入。'};
+      if(weatherFit>=7 && rating>=6.8) mark.weatherBonus=weatherNames[weather]+'でも持ち味を発揮した。';
+      p.form=roundTo(p.form*.78+rating*.22,2);
+      p.energy=roundTo(limit(p.energy-minutes*(.050+(100-p.stats.stamina)*.0005+(c.manager.tactic===2 ? .011 : 0)),22,100),2);
+      if(!injuredBefore && random(g)<.0013+Math.max(0,75-p.energy)*.00025) {
+        p.injured=integer(g,1,3);
+        mark.injury='軽い負傷。しばらく回復を優先する。';
+      }
+      p.experience=roundTo(limit(p.experience+minutes/90*(big?1.34:1)*.21,0,100),2);
+      p.familiarity[e.role]=roundTo(limit((p.familiarity[e.role]||.12)+minutes*.00029,0,1),3);
+      p.totals.played++; if(e.from===0) p.totals.starts++;
+      p.totals.minutes+=minutes;p.totals.goals+=e.goals;p.totals.assists+=e.assists;
+      p.period.minutes+=minutes;p.period.games++;p.period.grades+=rating;
+      if(e.goals) p.period.actions.finishing=(p.period.actions.finishing||0)+e.goals;
+      if(e.assists) p.period.actions.vision=(p.period.actions.vision||0)+e.assists;
+      const special=chanceOfBreakthrough(g,p,e,rating,big);
+      if(special) mark.breakthrough=special;
+    }
+    p.last=mark;
+    performances[p.id]=mark;
+  }
+  updateBonds(g,line);
+  return performances;
+}
+
+function FORM_SLOT(formation,pos) { return FORMATIONS[formation].includes(pos); }
+
+function recordTable(home,away,h,a){
+  home.table.p++;away.table.p++;
+  home.table.gf+=h;home.table.ga+=a;away.table.gf+=a;away.table.ga+=h;
+  if(h===a){ home.table.d++;away.table.d++;home.table.pts++;away.table.pts++; }
+  else{
+    const win=h>a?home:away,loss=h>a?away:home;
+    win.table.w++;loss.table.l++;win.table.pts+=3;
+  }
+}
+
+export function simulateMatch(g,pair,kind) {
+  const home=g.clubs[pair[0]],away=g.clubs[pair[1]];
+  const derby=home.region===away.region || Math.abs(home.region-away.region)===1;
+  const cup=kind!=='league', big=cup||derby;
+  const roll=random(g);
+  const weather=roll<.06?3:roll<.29?2:roll<.53?1:0;
+  const h=assemble(g,home,away,cup),a=assemble(g,away,home,cup);
+  const hEvents=attack(g,h,a,home,away,weather,big,true);
+  const aEvents=attack(g,a,h,away,home,weather,big,false);
+  const hg=hEvents.length,ag=aEvents.length;
+  const tied=hg===ag;
+  let winner=tied?null:hg>ag?home.id:away.id;
+  let penalties=null;
+  if(tied && cup) {
+    const penaltySkill=line=>mean(line.players.filter(e=>e.to===90).map(e=>e.p.stats.composure));
+    const win=limit(.5+(penaltySkill(h)-penaltySkill(a))*.009,.30,.70);
+    winner=random(g)<win?home.id:away.id;
+    const lower=integer(g,2,4);
+    penalties=winner===home.id?[lower+1,lower]:[lower,lower+1];
+  }
+  if(!cup) recordTable(home,away,hg,ag);
+  const performances={
+    ...updateParticipants(g,h,home,away,winner===home.id,tied&&winner===null,weather,big),
+    ...updateParticipants(g,a,away,home,winner===away.id,tied&&winner===null,weather,big)
+  };
+  return {home:home.id,away:away.id,hg,ag,winner,penalties,weather:weatherNames[weather],derby,
+    formations:[h.formation,a.formation], goals:[...hEvents,...aEvents].sort((x,y)=>x.minute-y.minute),performances};
+}
+
+export function recoverTick(g, overnight=false) {
+  for(const p of Object.values(g.players)) {
+    if(p.retired) continue;
+    const rates={normal:0,rest:1.6,intense:-1.1};
+    const gain=(overnight?29:4.3)+(rates[p.load]||0)+(p.recoveryUntil>=g.turn?1.3:0);
+    p.energy=roundTo(limit(p.energy+gain,20,100),2);
+  }
+}
