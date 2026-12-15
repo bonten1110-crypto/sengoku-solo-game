@@ -149,3 +149,8 @@ details {padding-top:5px}
 .terms-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; border:1px solid var(--line); border-radius:8px; margin:9px 0 0; padding:8px; }
 .terms-list label { display:flex; min-height:42px; align-items:center; gap:6px; }
 .terms-list input { display:inline-block; width:19px; min-height:19px; height:19px; flex:none; margin:0; accent-color:var(--green); }
+
+.training-focus { margin-top:12px; padding:9px 10px; border-radius:8px; background:#edf5f0; }
+.training-targets { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; }
+
+@media(max-width:480px) { #train-form .fields { grid-template-columns:1fr; } }

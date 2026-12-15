@@ -1,4 +1,4 @@
-import {GROWTH,PROFILE,STATS,TRAINING} from './data.js?v=11';
+import {GROWTH,PROFILE,STATS,TRAINING} from './data.js?v=122';
 import {limit,random,roundTo,teamRoster,pairKey} from './world.js?v=11';
 
 const attributes=Object.keys(STATS);
@@ -129,7 +129,8 @@ function development(g,p,c,day,partner){
   const targets=focus.slice(1);
   const weights=attributes.map((key,i)=>{
     const taught=partner?limit((partner.player.stats[key]-p.stats[key])/22,0,1)*links:0;
-    const focused=targets.includes(key)?1.16:0;
+    const emphasis=targets.indexOf(key);
+    const focused=emphasis<0?0:emphasis<3?1.0:.64;
     const practiced=(PROFILE[p.pos].includes(key) ? .23 : 0);
     return (.12+focused+practiced+(role[key]||0)*exposure+.42*taught+(key===p.learning ? .34 : 0))*
       (.70+roll(i+200)*.60)*limit((100-p.stats[key])/46,.045,1.12);

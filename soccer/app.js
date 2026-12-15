@@ -1,10 +1,10 @@
-import {STYLES, POLICIES, PRIORITIES, RECRUIT, SALES, SPEND} from './data.js?v=12';
+import {STYLES, POLICIES, PRIORITIES, RECRUIT, SALES, SPEND} from './data.js?v=122';
 import {
   POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, activePlayer, advance, acceptInitial, acceptOffer,
   closeWindow, nextEvent, retireUser, counterOffer, pitch, startCareer, setTraining, speakToManager,
   buyCareerService, currentHalf, clubOf, marketValue, positionRating, publicClubSummary, ranking, formatMoney,
   migrateCareer, clubBudget, depthChart, resolveClubOffer, forecast, upcomingPair, canRequestLoan, requestContractLoan
-} from './engine.js?v=121';
+} from './engine.js?v=122';
 import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=121';
 
 import {FIELDS, RANK_METRICS, careerFor, careerYears, leaderboard, average, rate, ratingBand} from './records.js?v=121';
@@ -417,11 +417,19 @@ function services(p){
     button('agent','エージェント　140万円')+'</div></section>';
 }
 
+function trainingTargets(focus){
+  return (TRAINING[focus]??TRAINING.balanced).slice(1)
+    .map(key=>'<span class="pill">'+words(STATS[key])+'</span>').join('');
+}
+
 function playerView(p){
   return '<div class="split stack"><section class="panel"><h2>トレーニング</h2>'+
     '<form id="train-form"><div class="fields"><label>重点<select name="focus">'+Object.entries(TRAINING).map(([k,arr])=>option(k,arr[0],p.training===k)).join('')+
     '</select></label><label>負荷<select name="load">'+[['normal','通常'],['rest','休養重視'],['intense','強度を上げる']].map(([k,v])=>option(k,v,p.load===k)).join('')+
-    '</select></label></div><div class="button-row"><button type="submit" class="primary">練習方針を設定</button></div></form></section>'+
+    '</select></label></div>'+
+    '<div class="training-focus" aria-live="polite"><p class="small-label">伸びやすい能力</p><div id="training-targets" class="training-targets">'+
+    trainingTargets(p.training)+'</div></div>'+
+    '<div class="button-row"><button type="submit" class="primary">練習方針を設定</button></div></form></section>'+
     '<section class="panel"><h2>選手の状態</h2><div class="stats-grid">'+item('現在の年俸',p.contract?formatMoney(p.contract.salary):'—')+
     item('自己最高年俸',formatMoney(p.bestSalary))+item('所持金',formatMoney(p.cash))+item('試合経験',fmt(p.experience))+item('現在の疲労度',fmt(fatigueOf(p))+' / 100')+
     '</div>'+(p.salaryHistory?.length?'<details><summary>年俸の推移</summary><ul class="list">'+
@@ -766,6 +774,7 @@ app.addEventListener('change',event=>{
     render();
   }
   if(event.target.name==='ability') refreshEstimate();
+  if(event.target.name==='focus')document.querySelector('#training-targets').innerHTML=trainingTargets(event.target.value);
 });
 
 app.addEventListener('submit',async event=>{

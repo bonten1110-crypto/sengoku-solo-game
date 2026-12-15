@@ -92,15 +92,15 @@ export const SPEND = ['年俸優先','補強優先','施設優先','均衡配分
 export const SALES = ['主力維持','高値で売却','契約満了前に判断'];
 export const PRIORITIES = ['出場機会','名門への挑戦','年俸','安定した契約','クラブへの愛着'];
 export const TRAINING = {
-  balanced:['バランス型','decisions','balance','touch'],
-  finish:['決定力','finishing','composure','movement'],
-  link:['組み立て','passing','vision','touch'],
-  run:['裏抜け','movement','acceleration','reading'],
-  defend:['守備','tackle','marking','reading'],
-  flank:['サイド突破','dribble','speed','crossing'],
-  air:['空中戦','heading','jump','strength'],
-  fit:['持久力','stamina','work','balance'],
-  keep:['GK技術','reflex','handling','oneOnOne']
+  balanced:['基礎技術と判断','decisions','balance','touch','focus','passing'],
+  finish:['シュートとゴール前の動き','finishing','composure','movement','touch','reading'],
+  link:['パスと組み立て','passing','vision','touch','decisions','composure'],
+  run:['裏抜けと走り出し','movement','acceleration','reading','speed','agility'],
+  defend:['対人守備と位置取り','tackle','marking','reading','focus','decisions'],
+  flank:['ドリブルとクロス','dribble','speed','crossing','acceleration','agility'],
+  air:['ヘディングと競り合い','heading','jump','strength','balance','reading'],
+  fit:['スタミナと運動量','stamina','work','balance','acceleration','speed'],
+  keep:['GKのセーブと飛び出し','reflex','handling','oneOnOne','rush','focus']
 };
 
 export const GROWTH = [

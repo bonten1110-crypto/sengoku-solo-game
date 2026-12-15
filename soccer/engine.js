@@ -1,6 +1,6 @@
-import {settleDevelopment} from './growth.js?v=11';
+import {settleDevelopment} from './growth.js?v=122';
 import {performanceWage,offerExtras,negotiateTerms} from './contracts.js?v=12';
-import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=12';
+import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=122';
 import {
   SAVE_VERSION, limit, roundTo, mean, random, integer, shuffle, createWorld,
   addPerson, makeManager, clubOf, positionRating, suitability, teamRoster, salaryFor, marketValue,
