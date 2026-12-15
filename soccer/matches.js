@@ -1,7 +1,7 @@
 import {trackDevelopment} from './growth.js?v=11';
 import {blankStats,recordAppearance} from './records.js?v=11';
 import {FORMATIONS, TACTICS, STATS} from './data.js?v=11';
-import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=11';
+import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=12';
 
 const lanes = {GK:0,CB:1,SB:1,DM:2,CM:2,AM:3,WG:3,CF:4};
 export const fatigueOf = p => roundTo(limit(100-(p.energy??100),0,100));
@@ -263,7 +263,13 @@ function updateParticipants(g,line,c,won,drew,weather,big,kind,conceded) {
       }
       p.experience=roundTo(limit(p.experience+minutes/90*(big?1.34:1)*.21,0,100),2);
       p.familiarity[e.role]=roundTo(limit((p.familiarity[e.role]||.12)+minutes*.00029,0,1),3);
-      if(e.from===0) p.periodBonus=(p.periodBonus||0)+(p.contract?.startBonus||0);
+      if(p.contract){
+        const clause=p.contract.clauses??{};
+        p.periodBonus=(p.periodBonus||0)+(e.from===0?p.contract.startBonus||0:0)+(clause.appearance||0)+
+          (clause.goal||0)*e.goals+(clause.assist||0)*e.assists+
+          (['GK','CB','SB'].includes(e.role)&&minutes>=60&&conceded===0?clause.clean||0:0);
+        if(kind===0&&!p.loan)p.contract.seasonMinutes=(p.contract.seasonMinutes||0)+minutes;
+      }
       p.totals.played++; if(e.from===0) p.totals.starts++;
       p.totals.minutes+=minutes;p.totals.goals+=e.goals;p.totals.assists+=e.assists;
       p.period.minutes+=minutes;p.period.games++;p.period.grades+=rating;

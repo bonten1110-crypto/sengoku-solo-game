@@ -1,11 +1,12 @@
 import {settleDevelopment} from './growth.js?v=11';
-import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=11';
+import {performanceWage,offerExtras,negotiateTerms} from './contracts.js?v=12';
+import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=12';
 import {
   SAVE_VERSION, limit, roundTo, mean, random, integer, shuffle, createWorld,
   addPerson, makeManager, clubOf, positionRating, suitability, teamRoster, salaryFor, marketValue,
   ranking, clearStanding, addToClub, initializeSeason, gameClock, formatMoney
-} from './world.js?v=11';
-import {simulateMatch, recoverTick, chooseLineup, fatigueOf} from './matches.js?v=11';
+} from './world.js?v=12';
+import {simulateMatch, recoverTick, chooseLineup, fatigueOf} from './matches.js?v=12';
 
 export {POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, clubOf, positionRating, ranking, formatMoney, marketValue};
 
@@ -78,7 +79,8 @@ function commitSigning(g,p,offer,clock) {
   const c=g.clubs[offer.club],old=clubOf(g,p);
   if(!c || p.retired) throw new Error('この契約は成立できません。');
   if(c.roster.length>=24 && p.club!==c.id) throw new Error('クラブの選手枠が埋まっています。');
-  if(!Number.isFinite(offer.salary)||offer.salary<=0||c.bank<offer.fee+offer.salary*.5) {
+  const extras=offerExtras(offer);
+  if(!Number.isFinite(offer.salary)||offer.salary<=0||c.bank<(offer.fee||0)+extras.signing+(offer.salary+extras.annual)*.5) {
     throw new Error('獲得先の予算に収まりません。');
   }
   if(offer.type==='loan'){
@@ -93,6 +95,10 @@ function commitSigning(g,p,offer,clock) {
     const expires=clock+years*2+(clock%2);
     addToClub(g,p,c,{salary:offer.salary,start:clock,expires});
     if(offer.startBonus)p.contract.startBonus=offer.startBonus;
+    if(offer.clauses)p.contract.clauses={...offer.clauses};
+    p.contract.seasonMinutes=0;
+    if(extras.signing){c.bank-=extras.signing;p.cash+=extras.signing;}
+    (p.salaryHistory??=[]).unshift({season:g.season,club:c.id,salary:offer.salary});
   }
   if(offer.fee){
     c.bank-=offer.fee;
@@ -247,7 +253,7 @@ export function clubBudget(g,c){
   return {cash:c.bank,wages:Math.round(wages),market:Math.max(0,Math.round(c.bank-wages*.5)),latest:c.financePeriod??null};
 }
 
-function finance(g) {
+function finance(g,clock) {
   for(const c of g.clubs) {
     const recent=c.table.p?c.table.pts/(c.table.p*3):.42;
     const gate=c.prestige*36;
@@ -257,8 +263,25 @@ function finance(g) {
   }
   for(const p of Object.values(g.players)) {
     if(p.retired||!p.contract||p.club===null) continue;
-    const half=p.contract.salary/2+(p.periodBonus||0);
+    const provider=g.clubs[p.contract.club];
+    const clauses=p.contract.clauses??{};
+    const promoted=clock%2===0&&provider.nextDiv<provider.div;
+    if(p.contract.expires===clock&&clauses.extension&&(p.contract.seasonMinutes||0)>=1500){
+      p.contract.expires+=2;
+      clauses.extension=false;
+      if(p.id===g.userId)notify(g,'出場時間の条件を満たし、契約が1年延長されました。');
+    }
+    const loyalty=p.contract.expires===clock?(clauses.loyalty||0):0;
+    const promotion=promoted?(clauses.promotionBonus||0):0;
+    const half=p.contract.salary/2+(p.periodBonus||0)+loyalty+promotion;
     p.periodBonus=0;
+    if(p.contract.expires>clock&&promoted&&clauses.promotionRaise){
+      const old=p.contract.salary;
+      p.contract.salary=Math.min(12000,Math.round(old*(1+clauses.promotionRaise)));
+      p.bestSalary=Math.max(p.bestSalary||0,p.contract.salary);
+      if(p.contract.salary>old)(p.salaryHistory??=[]).unshift({season:g.season+1,club:provider.id,salary:p.contract.salary});
+      if(p.id===g.userId&&p.contract.salary>old)notify(g,'昇格条項により、来季の年俸が '+formatMoney(p.contract.salary)+' に上がります。');
+    }
     p.cash+=half;
     const payer=g.clubs[p.contract.club];
     if(p.loan){
@@ -280,23 +303,25 @@ function transferOffer(g,p,c,clock,force=false) {
   const here=clubOf(g,p), renewing=here?.id===c.id;
   if(p.loan && !renewing) return null;
   const finalYear=p.contract?Math.max(0,p.contract.expires-clock):0;
-  const loan=!renewing&&p.contract&&(p.age<=24||p.wantsLoan)&&finalYear>=1&&here.div<=c.div&&random(g)<(p.wantsLoan?.68:.33);
+  const loan=!renewing&&p.contract&&(p.age<=24||p.wantsLoan)&&finalYear>=1&&here.div<=c.div&&(p.periodLoanRight||random(g)<(p.wantsLoan?.68:.33));
   const value=marketValue(p,here);
   const role=roleDescription(g,p,c);
-  let salary=loan?p.contract.salary:salaryFor(g,p,c);
-  const quality=suitability(p,c);
-  if(!loan&&c.div===1&&quality>=72&&p.totals.played>=32){
-    const premium=limit((quality-72)*.078+(p.form-6)*.22,0,2.0);
-    const ceiling=c.prestige>=82 ? 12000 : 8000;
-    salary=Math.min(ceiling,Math.round(salary*(1+premium)/10)*10);
-  }
-  const fee=renewing||!p.contract?0:loan?Math.round(value*.045/10)*10 :
+  const quote=loan?{salary:p.contract.salary,why:'所属元の年俸を維持'}:
+    performanceWage(g,p,c,salaryFor(g,p,c,c.nextDiv??c.div),role,{renewing,quality:suitability(p,c)});
+  const salary=quote.salary;
+  const estimate=renewing||!p.contract?0:loan?Math.round(value*.045/10)*10 :
     Math.round((value*(.57+finalYear*.105+(here.sales===0?.18:0)))/10)*10;
+  const clauses=p.contract?.clauses??{};
+  const relegated=here&&(here.nextDiv>here.div||here.relegatedSeason===g.season);
+  const release=renewing||loan?0:relegated&&clauses.relegationRelease?
+    Math.min(clauses.release||Infinity,clauses.relegationRelease):(clauses.release||0);
+  const fee=release?Math.min(estimate,release):estimate;
   if(c.bank<fee+salary*.5 || c.bank<meanYear[c.div-1] * (force?1.0:2.4)) return null;
   const years=limit((p.age>=32?1:integer(g,1,3))+(p.preference===3?1:0),1,4);
   if(clubBudget(g,c).market<fee+salary*.5&&!renewing) return null;
   return {id:'w'+clock+'-'+c.id+'-'+(loan?'loan':'full'),club:c.id,type:loan?'loan':'full',
     stage:renewing||!p.contract?'terms':'clubs',talks:[],
+    salaryReason:quote.why,releaseTriggered:!!release&&fee>=release,
     years,duration:loan&&finalYear>=2&&random(g)<.28?2:1,fee,salary,role,share:.65,
     option:loan&&random(g)<.34?Math.round(value*.95/10)*10:null,
     reason:renewing?'クラブから契約延長の打診。':loan?'出場経験を積める期限付き移籍。':force?'あなたの売り込みにクラブが応じた。':'編成と戦術への適性を評価。'};
@@ -370,7 +395,7 @@ function settlePeriod(g,day) {
   const p=activePlayer(g);
   const ownGrowth=settleDevelopment(g,day);
   if(ownGrowth?.breakthrough)notify(g,'成長の転機。練習と出場経験が重なり、多くの能力が伸びました。');
-  finance(g);
+  finance(g,clock);
   // CPU renewals share the same budget checks and contract changes as player renewals.
   for(const c of g.clubs) {
     const renewing=teamRoster(g,c).filter(p=>p.contract?.expires===clock&&p.id!==g.userId&&!p.loan);
@@ -389,7 +414,8 @@ function settlePeriod(g,day) {
   const purchase=formerBorrower&&p.form>=6.4&&formerBorrower.roster.length<24&&
     clubBudget(g,formerBorrower).market>purchasePrice+meanYear[formerBorrower.div-1]?
     {id:'buy-'+clock,club:formerBorrower.id,type:'full',stage:'terms',fee:purchasePrice,
-      salary:salaryFor(g,p,formerBorrower),years:2,role:roleDescription(g,p,formerBorrower),
+      salary:performanceWage(g,p,formerBorrower,salaryFor(g,p,formerBorrower),roleDescription(g,p,formerBorrower)).salary,
+      years:2,role:roleDescription(g,p,formerBorrower),
       reason:'貸出契約の買い取り条項を行使。本人との契約交渉へ進みます。',talks:[]}:null;
   const offers=findOffers(g,p,clock);
   g.window={half:clock,day,offers:purchase?[purchase,...offers.filter(o=>o.club!==purchase.club)].slice(0,11):offers,
@@ -408,6 +434,16 @@ function sellerDecision(g,p,offer){
   const seller=clubOf(g,p), buyer=g.clubs[offer.club];
   if(!seller||!buyer)return false;
   offer.talks??=[];
+  if(offer.releaseTriggered){
+    offer.stage='terms';
+    offer.talks.push('契約解除条項の金額を満たしました。本人との交渉に進めます。');
+    return true;
+  }
+  if(offer.type==='loan'&&p.wantsLoan&&canRequestLoan(p,g.window?.half??currentHalf(g))&&p.periodLoanRight===true){
+    offer.stage='terms';
+    offer.talks.push('出場不足条項に基づく希望をクラブが受け入れ、レンタル条件に合意しました。');
+    return true;
+  }
   const same=teamRoster(g,seller).filter(q=>q.id!==p.id&&q.pos===p.pos&&!q.injured);
   const few=same.length===0||seller.roster.length<=15;
   const lead=ranking(g,seller.div).findIndex(c=>c.id===seller.id)<6;
@@ -490,23 +526,37 @@ export function acceptOffer(g,id) {
   return true;
 }
 
-export function counterOffer(g,id,condition) {
+export function canRequestLoan(p,half){
+  return !!p?.contract?.clauses?.loanRequest&&!p.loan&&half>p.contract.start&&
+    (p.contract.seasonMinutes||0)<(half%2?600:1200);
+}
+
+export function requestContractLoan(g){
+  const p=activePlayer(g),clock=g.window?.half;
+  if(clock==null||!canRequestLoan(p,clock))return '現在は出場不足時のレンタル希望を提出できません。';
+  p.wantsLoan=true;p.periodLoanRight=true;
+  notify(g,'出場不足条項に基づき、レンタル希望を正式に提出しました。');
+  return 'レンタル希望を正式に提出しました。他クラブへ売り込めます。';
+}
+
+export function counterOffer(g,id,conditions) {
   const offer=g.window?.offers.find(o=>o.id===id);
   if(!offer||offer.stage!=='terms'||offer.counter>=3||g.window.completed||offer.type==='loan') return false;
   const c=g.clubs[offer.club],p=activePlayer(g);
-  offer.counter=(Number(offer.counter)||0)+1;
+  const keys=Array.isArray(conditions)?conditions:[conditions];
+  const decision=negotiateTerms(offer,keys,c,p,marketValue(p,clubOf(g,p)),clubBudget(g,c),roleDescription(g,p,c));
+  if(decision.invalid)throw new Error(decision.invalid);
+  const {proposal,reasons,summary}=decision;
   offer.talks??=[];
-  const salary=condition==='salary'?Math.min(12000,Math.round(offer.salary*1.10/10)*10):offer.salary;
-  const years=condition==='shorter'?Math.max(1,offer.years-1):condition==='longer'?Math.min(4,offer.years+1):offer.years;
-  const bonus=condition==='bonus'?Math.max(5,Math.round(offer.salary*.006)):offer.startBonus||0;
-  offer.talks.push('本人からの対案　年俸 '+formatMoney(salary)+'、'+years+'年'+(bonus?'、先発給 '+formatMoney(bonus):'')+'。');
-  const fit=roleDescription(g,p,c);
-  if(c.bank<offer.fee+salary+bonus*23 ||
-    (condition==='salary'&&c.spend!==0&&fit==='育成枠・カップ戦候補') ||
-    (years>2&&p.age>=34)){
-    offer.counterText='クラブは現在の条件を維持しました。';
-  } else {
-    offer.years=years;offer.salary=salary;offer.startBonus=bonus;offer.counterText='クラブが対案を受け入れました。';
+  offer.talks.push('本人からの要求　'+summary+'。');
+  offer.counter=(Number(offer.counter)||0)+1;
+  if(reasons.length){
+    offer.stage='refused';
+    offer.personalBreak=true;
+    offer.counterText='クラブの返答　'+reasons.join('。')+'。交渉は破談となりました。';
+  }else{
+    Object.assign(offer,{years:proposal.years,salary:proposal.salary,startBonus:proposal.startBonus,clauses:proposal.clauses});
+    offer.counterText='クラブが提示した要求をすべて受け入れました。';
   }
   offer.talks.push(offer.counterText);
   return true;
@@ -555,6 +605,7 @@ function finishYear(g) {
   for(const p of Object.values(g.players)) {
     if(p.retired) continue;
     p.age++;
+    if(p.contract) p.contract.seasonMinutes=0;
     if(p.id!==g.userId && p.age>=34){
       const recent= p.club!==null && p.last?.minutes>0;
       const choice=limit((p.age-34)*.097+(p.contract?-.16:.26)+(recent?-.12:.09),.01,.97);
@@ -567,6 +618,7 @@ function finishYear(g) {
       c.manager=makeManager(g,c.manager);
       if(activePlayer(g)?.club===c.id) notify(g,'監督交代。'+c.manager.name+'監督が就任しました。');
     }
+    if(c.nextDiv>c.div)c.relegatedSeason=g.season+1;
     c.div=c.nextDiv??c.div;
     delete c.nextDiv;
     clearStanding(c);
@@ -589,6 +641,7 @@ export function closeWindow(g) {
   g.window=null;
   recoverTick(g,true);
   if(yearEnd) finishYear(g);
+  for(const p of Object.values(g.players))p.periodLoanRight=false;
   return true;
 }
 

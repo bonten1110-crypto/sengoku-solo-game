@@ -1,17 +1,19 @@
-import {STYLES, POLICIES, PRIORITIES, RECRUIT, SALES, SPEND} from './data.js?v=11';
+import {STYLES, POLICIES, PRIORITIES, RECRUIT, SALES, SPEND} from './data.js?v=12';
 import {
   POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, activePlayer, advance, acceptInitial, acceptOffer,
   closeWindow, nextEvent, retireUser, counterOffer, pitch, startCareer, setTraining, speakToManager,
   buyCareerService, currentHalf, clubOf, marketValue, positionRating, publicClubSummary, ranking, formatMoney,
-  migrateCareer, clubBudget, depthChart, resolveClubOffer, forecast, upcomingPair
-} from './engine.js?v=11';
-import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=11';
+  migrateCareer, clubBudget, depthChart, resolveClubOffer, forecast, upcomingPair, canRequestLoan, requestContractLoan
+} from './engine.js?v=12';
+import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=12';
 
 import {FIELDS, RANK_METRICS, careerFor, leaderboard, average, rate, ratingBand} from './records.js?v=11';
-import {CONSULT_TOPICS, managerReply} from './consult.js?v=11';
-import {guide} from './guide.js?v=11';
+import {CONSULT_TOPICS, managerReply} from './consult.js?v=12';
+import {guide} from './guide.js?v=12';
 
-import {fatigueOf} from './matches.js?v=11';
+import {CONTRACT_REQUESTS, contractLabels} from './contracts.js?v=12';
+
+import {fatigueOf} from './matches.js?v=12';
 
 const KEY='club-career.soccer.solo.v01';
 const storeName='career';
@@ -35,6 +37,8 @@ let error=false;
 let startingPos='CF';
 let storageWarning='';
 let busy=false;
+const trail=[];
+let popupRoute=null;
 const dbRequest=new Promise(resolve=>{
   if(!window.indexedDB){resolve(null);return;}
   try{
@@ -124,7 +128,7 @@ function header(p){
 }
 function setup(){
   const last=game?.retired[0]?game.players[game.retired[0]]:null;
-  return '<section class="hero"><div><p class="kicker">選手キャリア</p><h1>クラブキャリア</h1>'+
+  return '<section class="hero"><div><p class="kicker">'+(game?'選手キャリア':'シーズン0')+'</p><h1>クラブキャリア</h1>'+
     '<p>一人の選手として、80クラブのリーグで出場機会をつかむ。ソロでは自分のペースでシーズンを進められます。</p></div></section>'+
     updates()+
     '<section class="panel"><h2>'+ (last?'次の選手を作る':'選手を作る')+'</h2>'+
@@ -134,7 +138,8 @@ function setup(){
     '<label>希望ポジション<select id="position" name="position">'+POSITIONS.map(x=>option(x,x,x===startingPos)).join('')+'</select></label>'+
     '<label>プレースタイル<select id="style" name="style">'+STYLES[startingPos].map(([label],i)=>option(i,label)).join('')+'</select></label></div>'+
     '<div class="button-row"><button class="primary" type="submit">最初のオファーを見る</button>'+
-    button('tab','遊び方','','data-tab="guide"')+'</div></form></section>';
+    button('tab','遊び方','','data-tab="guide"')+
+    (game?button('tab','設定','','data-tab="settings"'):'')+'</div></form></section>';
 }
 
 function offersMarkup(list,initial=false){
@@ -145,12 +150,18 @@ function offersMarkup(list,initial=false){
     const heading=loan?'期限付き移籍':initial?'初回オファー':offer.club===activePlayer(game).club?'契約延長':'完全移籍';
     const ready=initial||offer.stage==='terms';
     const blocked=offer.stage==='refused';
-    const status=initial?'契約候補':ready?'個人契約を交渉できる':blocked?'クラブ間交渉で見送り':'クラブ間交渉中';
+    const status=initial?'契約候補':ready?'個人契約を交渉できる':blocked?(offer.personalBreak?'個人契約は破談':'クラブ間交渉で見送り'):'クラブ間交渉中';
     const rows=[['クラブ評価',reputationText(game.clubs[offer.club])],['戦術',c.formation+'　'+c.tactic],['施設',fmt(c.facility)+'/100']];
     if(ready){
       rows.unshift(['年俸',formatMoney(offer.salary)],['起用',offer.role],
         ['期間',loan?(offer.duration===2?'1シーズン':'半シーズン'):offer.years+'年'+(!initial&&game.window?.half%2?' ＋ 今季残り':'')]);
-      if(offer.startBonus)rows.push(['先発給',formatMoney(offer.startBonus)]);
+      const active=activePlayer(game);
+      const previous=active.contract?.salary??active.latestSalary;
+      if(previous&&!initial&&!loan){
+        const gain=offer.salary-previous;
+        rows.push(['現在／直前の年俸',formatMoney(previous)],['増減',gain===0?'同額':(gain>0?'＋':'−')+formatMoney(Math.abs(gain))]);
+      }
+      rows.push(...contractLabels(offer));
     }
     if(!initial)rows.push([loan?'レンタル料':'移籍金',formatMoney(offer.fee)]);
     if(loan){
@@ -158,22 +169,21 @@ function offersMarkup(list,initial=false){
       if(offer.option)rows.push(['買い取り条項',formatMoney(offer.option)]);
     }
     const data='data-id="'+words(offer.id)+'"';
-    return '<article class="panel offer"><p class="eyebrow">'+words(c.div+'部 / '+heading)+'</p><h3>'+words(c.name)+'</h3>'+
+    return '<article class="panel offer"><p class="eyebrow">'+words(c.div+'部 / '+heading)+'</p><h3>'+clubButton(game.clubs[offer.club])+'</h3>'+
       '<p class="pill">'+words(status)+'</p>'+
       '<dl>'+rows.map(([k,v])=>'<dt>'+words(k)+'</dt><dd>'+words(v)+'</dd>').join('')+'</dl>'+
-      '<p class="muted competition-note">'+words(offer.reason)+'</p>'+
+      '<p class="muted competition-note">'+words(offer.reason)+(ready&&offer.salaryReason?'　'+words(offer.salaryReason):'')+'</p>'+
       (offer.talks?.length?'<ol class="list talks">'+offer.talks.map(line=>'<li>'+words(line)+'</li>').join('')+'</ol>':'')+
       '<div class="button-row">'+(initial?button('first','このクラブに入る','primary',data):game.window?.completed||blocked?'':
       ready?button('accept','契約を確定する','primary',data)+
-        (!loan&&!(offer.counter>=3)?[['salary','年俸を再交渉'],['shorter','短い契約を提案'],['longer','長い契約を提案'],['bonus','先発給を提案']]
-          .map(([v,label])=>button('counter',label,'',data+' data-condition="'+v+'"')).join(''):''):
+        (!loan&&!(offer.counter>=3)?button('terms','条件を交渉する','',data):''):
       button('club-talk','クラブ間の返答を確認','primary',data))+'</div></article>';
   }).join('')+'</div>';
 }
 
 function navigation() {
   return '<nav class="nav" aria-label="ゲーム画面">'+
-    [['home','ホーム'],['player','選手'],['league','リーグ'],['market','契約・移籍'],['news','通知'],['guide','遊び方']].map(([key,label])=>
+    [['home','ホーム'],['player','選手'],['league','リーグ'],['market','契約・移籍'],['news','通知'],['guide','遊び方'],['settings','設定']].map(([key,label])=>
       button('tab',label,'','data-tab="'+key+'"'+(tab===key?' aria-current="page"':''))).join('')+'</nav>';
 }
 
@@ -248,9 +258,70 @@ popup.addEventListener('click',event=>{
     return;
   }
   if(control.dataset.action==='close-popup'){popup.close();return;}
+  popupRoute=['club','person','tab'].includes(control.dataset.action)?{html:popup.innerHTML,top:popup.scrollTop}:null;
   popup.close();
   action(control.dataset.action,control).catch(showError);
 });
+
+function negotiationForm(offer){
+  const c=game.clubs[offer.club];
+  return '<h3>'+clubButton(c)+'</h3><p>現在の提案　年俸 '+formatMoney(offer.salary)+' ／ '+offer.years+'年</p>'+
+    '<p class="notice error">要求を一つでも拒否された場合、このオファーは破談になり、元の条件も失効します。</p>'+
+    '<form id="contract-request"><input type="hidden" name="offer-id" value="'+words(offer.id)+'"><fieldset class="terms-list"><legend>要求する条件</legend>'+
+    Object.entries(CONTRACT_REQUESTS).filter(([k])=>!(k==='longer'&&offer.years>=4||k==='shorter'&&offer.years<=1||
+      k==='clean'&&!['GK','CB','SB'].includes(activePlayer(game).pos))).map(([k,row])=>
+      '<label><input name="requirement" type="checkbox" value="'+k+'"> '+words(row.label)+'</label>').join('')+
+    '</fieldset><div class="button-row"><button type="submit" class="primary">この条件をクラブに要求する</button></div></form>';
+}
+
+async function clearSolo(){
+  const db=await dbRequest;
+  localStorage.removeItem(KEY);
+  if(db)await new Promise((resolve,reject)=>{
+    const transaction=db.transaction(storeName,'readwrite');
+    transaction.objectStore(storeName).delete('main');
+    transaction.oncomplete=resolve;
+    transaction.onerror=()=>reject(transaction.error);
+    transaction.onabort=()=>reject(transaction.error);
+  });
+  game=null;tab='home';division=null;selectedClub=null;viewedPlayer=null;
+  recordSeason=null;recordDivision=null;recordCompetition=0;recordMetric='goals';startingPos='CF';
+  trail.length=0;popupRoute=null;storageWarning='';
+  setNotice('ソロセーブを削除しました。シーズン0から始められます。');
+}
+
+function settingsView(){
+  return '<section class="panel"><h2>設定</h2><h3>ソロセーブ</h3><p>シーズン0からやり直すと、このブラウザのソロの選手、成績、クラブ名編集、移籍履歴を削除します。</p>'+
+    '<div class="button-row">'+(game?button('reset-confirm','シーズン0からやり直す','warn'):'<p class="muted">現在はシーズン0です。</p>')+'</div></section>';
+}
+
+function pushView(){
+  const fields={};
+  for(const el of app.querySelectorAll('input[name],select[name]')){
+    if(el.type!=='hidden')fields[el.name]=el.value;
+  }
+  trail.push({tab,division,selectedClub,viewedPlayer,recordSeason,recordDivision,recordCompetition,recordMetric,
+    top:window.scrollY,fields,details:[...app.querySelectorAll('details')].map(d=>d.open),popup:popupRoute});
+  if(trail.length>45)trail.shift();
+  popupRoute=null;
+}
+
+function backView(){
+  const previous=trail.pop();
+  if(!previous)return;
+  ({tab,division,selectedClub,viewedPlayer,recordSeason,recordDivision,recordCompetition,recordMetric}=previous);
+  setNotice('');
+  render();
+  [...app.querySelectorAll('details')].forEach((d,i)=>{d.open=!!previous.details[i];});
+  for(const el of app.querySelectorAll('input[name],select[name]')){
+    if(Object.hasOwn(previous.fields,el.name))el.value=previous.fields[el.name];
+  }
+  window.scrollTo(0,previous.top);
+  if(previous.popup){
+    popup.innerHTML=previous.popup.html;
+    popup.showModal();popup.scrollTop=previous.popup.top;
+  }
+}
 
 function ratingBadge(value){
   if(value===null||value===undefined)return '';
@@ -353,7 +424,9 @@ function playerView(p){
     '</select></label></div><div class="button-row"><button type="submit" class="primary">練習方針を設定</button></div></form></section>'+
     '<section class="panel"><h2>選手の状態</h2><div class="stats-grid">'+item('現在の年俸',p.contract?formatMoney(p.contract.salary):'—')+
     item('自己最高年俸',formatMoney(p.bestSalary))+item('所持金',formatMoney(p.cash))+item('試合経験',fmt(p.experience))+item('現在の疲労度',fmt(fatigueOf(p))+' / 100')+
-    '</div></section></div>'+
+    '</div>'+(p.salaryHistory?.length?'<details><summary>年俸の推移</summary><ul class="list">'+
+      p.salaryHistory.map(r=>'<li>'+r.season+'年目　'+words(game.clubs[r.club].name)+'　'+formatMoney(r.salary)+'</li>').join('')+'</ul></details>':'')+
+    '</section></div>'+
     '<section class="panel"><h2>能力値</h2><div class="stats-grid">'+Object.entries(STATS).map(([k,v])=>abilityItem(v,p.stats[k])).join('')+'</div></section>'+
     growthView(p)+careerView(p)+'<section class="panel"><h2>連携</h2>'+connectionView(p)+'</section>'+services(p)+
     '<section class="panel"><h2>キャリアの終了</h2><p class="muted">引退した選手の記録を残し、同じリーグで次のキャリアを始められます。</p><div class="button-row">'+button('retire','引退する','warn')+'</div></section>';
@@ -521,10 +594,12 @@ function marketView(p){
   const title='<section class="panel"><h2>契約・移籍</h2><div class="stats-grid">'+item('所属',c?.name??'無所属')+
     item('年俸',p.contract?formatMoney(p.contract.salary):'—')+item('残り契約',left>0?fmt(left/2)+'年':'—')+
     item('市場価値',formatMoney(marketValue(p,c)))+'</div>'+
-    (p.loan?'<p class="notice">レンタル元 '+words(game.clubs[p.loan.from].name)+'</p>':'')+'</section>';
+    (p.loan?'<p class="notice">レンタル元 '+words(game.clubs[p.loan.from].name)+'</p>':'')+
+    (p.contract&&contractLabels(p.contract).length?'<details><summary>現在の契約条項</summary><ul class="list">'+
+    contractLabels(p.contract).map(([label,val])=>'<li>'+words(label)+'　'+words(val)+'</li>').join('')+'</ul></details>':'')+'</section>';
   if(!w) return title+'<section class="panel"><p class="muted">移籍市場は1日目と2日目の19:00に開きます。</p></section>';
   const growth=w.growth;
-  return title+'<section class="panel next turn"><div><p class="small-label">移籍期間</p><h2>'+
+  return title+(canRequestLoan(p,w.half)?'<section class="panel">'+button('contract-loan','出場不足条項でレンタル希望を提出')+'</section>':'')+'<section class="panel next turn"><div><p class="small-label">移籍期間</p><h2>'+
     (w.day===2?'シーズンを終える':'後半戦を始める')+'</h2><p class="muted">'+
     (w.completed?'契約が成立しました。':'オファーは本人の承諾で成立します。')+'</p></div>'+
     button('close-window','移籍期間を終える','primary')+'</section>'+
@@ -549,15 +624,20 @@ function newsView(){
 }
 
 function render() {
-  const p=activePlayer(game);
+  try{renderPage(activePlayer(game));}finally{
+    if(trail.length)app.insertAdjacentHTML('beforeend',button('back','← 戻る','sticky-back'));
+  }
+}
+function renderPage(p){
+  if(tab==='settings'&&(!p||game.initialOffers.length)){app.innerHTML=updates()+settingsView();return;}
   if(tab==='guide'&&(!p||game.initialOffers.length)){app.innerHTML=guideView();return;}
   if(!p){app.innerHTML=setup();return;}
-  if(game.initialOffers.length){
+  if(game.initialOffers.length&&tab!=='club'){
     app.innerHTML=header(p)+updates()+'<section class="panel"><h2>最初のオファー</h2><p class="muted">年俸だけでなく、練習施設と起用方針を比べて選んでください。</p></section>'+
       '<div class="stack">'+offersMarkup(game.initialOffers,true)+'</div>';
     return;
   }
-  const pages={home:homeView,player:playerView,league:leagueView,club:clubView,market:marketView,news:newsView,consult:consultView,person:personView,records:recordsView,guide:guideView};
+  const pages={home:homeView,player:playerView,league:leagueView,club:clubView,market:marketView,news:newsView,consult:consultView,person:personView,records:recordsView,guide:guideView,settings:settingsView};
   app.innerHTML=header(p)+navigation()+updates()+pages[tab](p)+'<p class="bottom-info">ソロ進行 · このブラウザに自動保存</p>';
   refreshEstimate();
 }
@@ -573,6 +653,7 @@ function refreshEstimate(){
 }
 
 function selectTab(target){
+  if(target!==tab)pushView();
   tab=target;
   setNotice('');
   render();
@@ -582,26 +663,45 @@ function selectTab(target){
 async function action(name,element){
   if(busy) return;
   setNotice('');
+  if(name==='back'){backView();return;}
   if(name==='tab'){selectTab(element.dataset.tab);return;}
+  if(name==='reset-confirm'){
+    openPopup('シーズン0からやり直す','<p>このブラウザのソロセーブを削除します。消したデータは元に戻せません。</p>'+
+      '<div class="button-row">'+button('reset','ソロセーブを削除する','warn')+'</div>');
+    return;
+  }
+  if(name==='reset'){
+    busy=true;
+    try{await clearSolo();}
+    finally{busy=false;render();window.scrollTo(0,0);}
+    return;
+  }
+  if(name==='terms'){
+    const offer=game.window?.offers.find(o=>o.id===element.dataset.id);
+    if(offer?.stage==='terms'&&!game.window.completed)openPopup('個人契約の交渉',negotiationForm(offer));
+    return;
+  }
+  if(name==='contract-loan'){setNotice(requestContractLoan(game));await saveAndRender();return;}
   if(name==='forecast'){
     const items=forecast(game);
     if(items)openPopup('次節の予想フォーメーション',lineupsMarkup(items),true);
     return;
   }
-  if(name==='person'){viewedPlayer=element.dataset.person;selectTab('person');return;}
+  if(name==='person'){pushView();viewedPlayer=element.dataset.person;tab='person';render();window.scrollTo(0,0);return;}
   if(name==='division'){division=Number(element.dataset.div);render();return;}
   if(name==='club'){
     const id=Number(element.dataset.club);
     if(!game.clubs[id])return;
+    pushView();
     selectedClub=id;
     division=game.clubs[id].div;
-    selectTab('club');
+    tab='club';render();
     window.scrollTo(0,0);
     return;
   }
   if(name==='retire'&&!window.confirm('この選手を引退させますか？ 現在のキャリアは終了します。'))return;
   switch(name){
-    case 'first': acceptInitial(game,element.dataset.id);tab='home';division=null;break;
+    case 'first': acceptInitial(game,element.dataset.id);tab='home';division=null;trail.length=0;break;
     case 'advance':{
       const result=advance(game);
       if(result?.window)tab='market';
@@ -610,10 +710,9 @@ async function action(name,element){
       return;
     }
     case 'accept': if(acceptOffer(game,element.dataset.id))setNotice('合意しました。');break;
-    case 'counter': counterOffer(game,element.dataset.id,element.dataset.condition);break;
     case 'club-talk': resolveClubOffer(game,element.dataset.id);break;
     case 'close-window': closeWindow(game);tab='home';division=null;break;
-    case 'retire': retireUser(game);tab='home';break;
+    case 'retire': retireUser(game);tab='home';trail.length=0;break;
     case 'recovery': case 'analysis': case 'agent':
       setNotice(buyCareerService(game,name));break;
     default:return;
@@ -697,6 +796,23 @@ app.addEventListener('submit',async event=>{
     } else return;
     await saveAndRender();
   } catch(e){showError(e);}
+});
+
+popup.addEventListener('submit',async event=>{
+  if(event.target.id!=='contract-request')return;
+  event.preventDefault();
+  if(busy)return;
+  const data=new FormData(event.target);
+  try{
+    if(counterOffer(game,data.get('offer-id'),data.getAll('requirement'))){
+      popup.close();
+      await saveAndRender();
+    }
+  }catch(e){
+    let error=popup.querySelector('.terms-error');
+    if(!error){error=document.createElement('p');error.className='notice error terms-error';error.setAttribute('role','alert');event.target.append(error);}
+    error.textContent=e.message;
+  }
 });
 
 loadSaved().then(render);

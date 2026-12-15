@@ -1,7 +1,7 @@
 import {
   POSITIONS, STATS, PROFILE, STYLES, FORMATIONS, TACTICS, GROWTH, PRIORITIES, REGIONS,
-  CLUB_NAMES, CLUB_SUFFIX, RECRUIT, SPEND, SALES, POLICIES, FLEX, FAMILY, FIRST
-} from './data.js?v=11';
+  CLUB_NAMES, PREVIOUS_CLUB_NAMES, CLUB_SUFFIX, RECRUIT, SPEND, SALES, POLICIES, FLEX, FAMILY, FIRST
+} from './data.js?v=12';
 
 export const SAVE_VERSION = 1;
 export const limit = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -103,7 +103,7 @@ export function makeManager(g,previous=null) {
 
 export function freshWorld(seed) {
   return {
-    v:SAVE_VERSION, clubNamesVersion:1, seed:seed>>>0, season:1, nextPlayer:1,
+    v:SAVE_VERSION, clubNamesVersion:2, seed:seed>>>0, season:1, nextPlayer:1,
     players:{}, clubs:[], userId:null, cursor:0, schedule:[], cup:[], playoff:[],
     window:null, initialOffers:[], history:[], inbox:[], latest:[], journal:[],
     retired:[], cpuArchive:[]
@@ -117,13 +117,13 @@ export function addPerson(g, options) {
 }
 
 export function upgradeClubNames(g) {
-  if (g.clubNamesVersion === 1) return;
+  if (g.clubNamesVersion >= 2) return;
   const renamed = new Map();
   for (const club of g.clubs) {
     const oldName = REGIONS[club.id % 20] + ' ' + CLUB_SUFFIX[Math.floor(club.id / 20)];
     const newName = CLUB_NAMES[club.id];
-    if (club.name !== oldName || !newName) continue;
-    renamed.set(oldName, newName);
+    if (!newName || club.name===newName || (club.name !== oldName && club.name !== PREVIOUS_CLUB_NAMES[club.id])) continue;
+    renamed.set(club.name, newName);
     club.name = newName;
   }
   const updateName = name => renamed.get(name) ?? name;
@@ -139,7 +139,7 @@ export function upgradeClubNames(g) {
     season.down = season.down.map(updateMessage);
     for (const row of season.standing) row.name = updateName(row.name);
   }
-  g.clubNamesVersion = 1;
+  g.clubNamesVersion = 2;
 }
 
 export function clubReputation(club) {
@@ -160,10 +160,10 @@ export function formatMoney(amount) {
   return Math.round(amount).toLocaleString('ja-JP')+'万円';
 }
 
-export function salaryFor(g,p,c) {
-  const standard = [2150,1050,570,315][c.div-1];
+export function salaryFor(g,p,c,division=c.div) {
+  const standard = [2150,1050,570,315][division-1];
   const score = suitability(p,c);
-  const valuation = standard * limit(.72+(score-(72-(c.div-1)*6))*.033,.50,2.35);
+  const valuation = standard * limit(.72+(score-(72-(division-1)*6))*.033,.50,2.35);
   return Math.max(110,Math.round(valuation * (.91+random(g)*.18)/10)*10);
 }
 

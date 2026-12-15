@@ -144,3 +144,8 @@ details {padding-top:5px}
 .pitch-player span,.pitch-player strong { display:block; }
 .pitch-player span { font-size:.63rem; }
 .pitch-own { background:#ffdf95; border-color:#d6ab4e; color:#4f3606; }
+
+.sticky-back { position:fixed; z-index:5; left:max(12px,env(safe-area-inset-left)); bottom:max(14px,calc(env(safe-area-inset-bottom) + 9px)); background:#12352c; color:#fff; border-color:#296252; box-shadow:0 3px 12px #112f2b33; }
+.terms-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; border:1px solid var(--line); border-radius:8px; margin:9px 0 0; padding:8px; }
+.terms-list label { display:flex; min-height:42px; align-items:center; gap:6px; }
+.terms-list input { display:inline-block; width:19px; min-height:19px; height:19px; flex:none; margin:0; accent-color:var(--green); }
