@@ -119,3 +119,28 @@ details {padding-top:5px}
 .forecast { font-size:.88rem; }
 .talks { list-style:decimal; padding-left:1.35em; }
 .guide-list h3 { margin-bottom:3px; }
+
+.fatigue { display:inline-block; border-radius:6px; padding:2px 6px; font-size:.76rem; font-weight:700; white-space:nowrap; vertical-align:middle; }
+.fatigue-low { color:#15543d; background:#e3f3e9; }
+.fatigue-mid { color:#684600; background:#fff0c0; }
+.fatigue-high { color:#83252f; background:#fbe3e6; }
+#match-popup { border:0; border-radius:16px; width:min(720px, calc(100% - 24px)); margin:auto; padding:0; max-height:90vh; max-height:90dvh; overflow:auto; overscroll-behavior:contain; color:#182a2c; background:#fff; box-shadow:0 24px 70px #1029224d; }
+#match-popup::backdrop { background:#081c16a6; }
+.popup-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px; position:sticky; top:0; background:#fff; z-index:1; border-bottom:1px solid var(--line); }
+.popup-head h2 { margin:0; }
+.popup-body { padding:10px 14px 18px; }
+.popup-skip { text-align:right; padding:8px 14px 0; }
+.popup-skip button { font-size:.78rem; }
+.reveal-result .score-box,.reveal-result .result-personal,.reveal-result .result-short,.reveal-result .pitch-row { animation:match-in .24s ease-out backwards; }
+.reveal-result .result-personal,.reveal-result .pitch-row:nth-child(2) { animation-delay:.09s; }
+.reveal-result .result-short,.reveal-result .pitch-row:nth-child(3) { animation-delay:.18s; }
+.reveal-result .pitch-row:nth-child(n + 4) { animation-delay:.25s; }
+@keyframes match-in { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:translateY(0); } }
+.skip-animation .reveal-result * { animation:none !important; }
+@media(prefers-reduced-motion:reduce) { .reveal-result * { animation:none !important; } }
+.lineup-pitch { margin-top:7px; border:1px solid #5a9c80; border-radius:9px; overflow:hidden; background:repeating-linear-gradient(0deg,#104439 0 45px,#164c3e 45px 90px); padding:7px; }
+.pitch-row { display:flex; justify-content:center; gap:4px; margin:4px 0; }
+.pitch-player { background:#f5fcf8; color:#143b30; border:1px solid #8bbb9f; min-width:0; width:min(112px,20%); padding:3px 2px; font-size:.69rem; line-height:1.2; overflow-wrap:anywhere; }
+.pitch-player span,.pitch-player strong { display:block; }
+.pitch-player span { font-size:.63rem; }
+.pitch-own { background:#ffdf95; border-color:#d6ab4e; color:#4f3606; }

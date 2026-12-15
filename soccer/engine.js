@@ -1,10 +1,11 @@
-import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=10';
+import {settleDevelopment} from './growth.js?v=11';
+import {POSITIONS, STATS, TACTICS, TRAINING, GROWTH} from './data.js?v=11';
 import {
   SAVE_VERSION, limit, roundTo, mean, random, integer, shuffle, createWorld,
   addPerson, makeManager, clubOf, positionRating, suitability, teamRoster, salaryFor, marketValue,
   ranking, clearStanding, addToClub, initializeSeason, gameClock, formatMoney
-} from './world.js?v=10';
-import {simulateMatch, recoverTick, chooseLineup} from './matches.js?v=10';
+} from './world.js?v=11';
+import {simulateMatch, recoverTick, chooseLineup, fatigueOf} from './matches.js?v=11';
 
 export {POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, clubOf, positionRating, ranking, formatMoney, marketValue};
 
@@ -207,41 +208,8 @@ export function advance(g) {
     if(performance?.breakthrough) notify(g,'転機の一戦。'+performance.breakthrough+'。');
     if(performance?.injury) notify(g,performance.injury);
   }
-  g.latest=small.slice(0,48);
-  return {window:false,event:e,label:gameLabel(e),count:records.length};
-}
-
-function statGrowth(g,p,c,day) {
-  const [label,peak,width]=GROWTH[p.growth];
-  const ageDistance=(p.age-peak)/width;
-  let profile=.24+.76*Math.exp(-ageDistance*ageDistance*.44);
-  if(label==='二段成長型') profile+=.46*Math.exp(-((p.age-28)**2)/7);
-  if(label==='波型') profile*=.55+random(g)*.93;
-  const focus=TRAINING[p.training]??TRAINING.balanced;
-  const facility=(c?.facility??32)/100;
-  const practice=(p.load==='intense'?1.16:p.load==='rest' ? .86 : 1);
-  const games=p.period.minutes;
-  const analysisEffect=((p.analysisAt??-1)===gameClock(g)+day-1) ? 1.10 : 1;
-  const exposure=Math.min(1.55,games/1280)*(label==='実戦成長型'?1.25:1)*analysisEffect;
-  const grade=p.period.games?p.period.grades/p.period.games:6;
-  const changes=[];
-  for(const key of growthStats) {
-    const old=p.stats[key];
-    const emphasis=focus.includes(key)?1.5:0;
-    const actions=Math.min(.36,(p.period.actions[key]||0)*.075);
-    const actual=(practice*(.035+emphasis*.31)*(.43+facility*.78) +
-      exposure*(.04+emphasis*.14+actions)*(1+(grade-6)*.19)) *
-      Math.max(.22,p.talent) * profile * (p.learning===key?1.24:1) *
-      limit(1.24-old/105,.17,1.05) * (.72+random(g)*.61);
-    const physical=['speed','acceleration','agility','stamina','jump'].includes(key);
-    const decline=day===2?Math.max(0,p.age-(physical?29:34))*(physical?.19:.075)*(label.includes('安定')?.68:1):0;
-    p.stats[key]=roundTo(limit(old+actual-decline,1,100),2);
-    const diff=roundTo(p.stats[key]-old);
-    if(Math.abs(diff)>=.2) changes.push({key,change:diff});
-  }
-  changes.sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
-  p.period={minutes:0,games:0,grades:0,actions:{}};
-  return {changes:changes.slice(0,7),minutes:games,focus:focus[0],facility:c?.facility??null};
+  g.latest=small.slice(0,48).map(({lineups,substitutions,...m})=>m);
+  return {window:false,event:e,label:gameLabel(e),count:records.length,ownFixture:!!my};
 }
 
 function unlink(g,p) {
@@ -400,12 +368,8 @@ function cpuMarket(g,clock,yearEnd) {
 function settlePeriod(g,day) {
   const clock=gameClock(g)+day;
   const p=activePlayer(g);
-  let ownGrowth;
-  for(const person of Object.values(g.players)) {
-    if(person.retired) continue;
-    const own=statGrowth(g,person,clubOf(g,person),day);
-    if(person.id===g.userId) ownGrowth=own;
-  }
+  const ownGrowth=settleDevelopment(g,day);
+  if(ownGrowth?.breakthrough)notify(g,'成長の転機。練習と出場経験が重なり、多くの能力が伸びました。');
   finance(g);
   // CPU renewals share the same budget checks and contract changes as player renewals.
   for(const c of g.clubs) {
@@ -500,14 +464,19 @@ export function depthChart(g,c,pos){
     .sort((a,b)=>suitability(b,c,pos)+(b.form-6)*2-suitability(a,c,pos)-(a.form-6)*2);
 }
 
+export function upcomingPair(g){
+  const p=activePlayer(g),e=nextEvent(g);
+  if(!e||e.kind==='window'||p?.club==null)return null;
+  return schedulePairs(g,e).find(pair=>pair.includes(p.club))??null;
+}
+
 export function forecast(g){
-  const p=activePlayer(g), e=nextEvent(g);
-  const pair=e?.pairs?.find(pair=>pair.includes(p?.club));
+  const pair=upcomingPair(g);
   if(!pair)return null;
   return pair.map((id,i)=>{
     const c=g.clubs[id];
     const line=chooseLineup(g,c,g.clubs[pair[1-i]]);
-    return {club:c,form:line.formation,line:line.starters.map(x=>({id:x.p.id,name:x.p.name,role:x.role}))};
+    return {club:c,form:line.formation,line:line.starters.map(x=>({id:x.p.id,name:x.p.name,role:x.role,fatigue:fatigueOf(x.p)}))};
   });
 }
 

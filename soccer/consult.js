@@ -1,5 +1,5 @@
-import {STATS,TACTICS} from './data.js?v=10';
-import {depthChart,speakToManager} from './engine.js?v=10';
+import {STATS,TACTICS} from './data.js?v=11';
+import {depthChart,speakToManager} from './engine.js?v=11';
 
 export const CONSULT_TOPICS={
   selection:'起用されない理由を聞く', opportunity:'先発・途中出場を相談する',
