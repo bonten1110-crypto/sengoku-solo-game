@@ -1,5 +1,5 @@
-import {MIN_SALARY,limit,formatMoney,positionRating} from './world.js?v=140';
-import {FIELDS} from './records.js?v=140';
+import {MIN_SALARY,limit,formatMoney,positionRating} from './world.js?v=142';
+import {FIELDS} from './records.js?v=142';
 
 const wageCaps=[12000,6500,3400,1900];
 
@@ -86,7 +86,10 @@ export function contractLabels(offer){
     ['得点給',c.goal],['アシスト給',c.assist],['無失点給',c.clean],
     ['昇格ボーナス',c.promotionBonus],['契約満了時ボーナス',c.loyalty],['契約解除金',c.release]
   ].filter(([,amount])=>amount).map(([label,amount])=>[label,formatMoney(amount)]);
-  if(offer.appearance?.min>0)entries.push(['最低出場数',offer.appearance.min+'試合（リーグ・カップ）']);
+  if(offer.appearance?.min>0){
+    const {min,annual}=offer.appearance;
+    entries.push(['最低出場数',(min===annual?annual+'試合':'今季残り'+min+'試合 ／ 通年'+annual+'試合')+'（リーグ・カップ）']);
+  }
   if(offer.playing?.min>0)entries.push(['最低出場数',offer.playing.apps+' / '+Math.max(0,offer.playing.min-offer.playing.injuries)+'試合']);
   if(offer.freeTransfer)entries.push(['出場条項','移籍金なしで移籍可能']);
   if(c.promotionRaise)entries.push(['昇格時の年俸','＋'+Math.round(c.promotionRaise*100)+'%']);
@@ -116,13 +119,18 @@ export const CONTRACT_REQUESTS={
   extension:{label:'出場による自動1年延長',set:o=>{o.clauses.extension=true;}}
 };
 
-export function negotiateTerms(offer,keys,club,player,market,budget,role){
-  if(!Array.isArray(keys)||!keys.length||keys.some(k=>!Object.hasOwn(CONTRACT_REQUESTS,k)))
+export function negotiateTerms(offer,keys,club,player,market,budget,role,appearanceRequest=null){
+  if(!Array.isArray(keys)||!keys.length&&!appearanceRequest||keys.some(k=>!Object.hasOwn(CONTRACT_REQUESTS,k)))
     return {invalid:'要求を一つ以上選んでください。'};
   if(keys.includes('shorter')&&keys.includes('longer'))return {invalid:'契約延長と短縮は同時に選べません。'};
   const proposal={...offer,clauses:{...(offer.clauses??{})}};
   for(const key of new Set(keys))CONTRACT_REQUESTS[key].set(proposal,market);
   const reasons=[];
+  if(appearanceRequest){
+    const {annual,limit:maximum,season,part}=appearanceRequest;
+    if(annual>maximum)reasons.push('選手層と既存の契約を踏まえると、年間'+annual+'試合の出場は確約できません');
+    proposal.appearance={season,annual,min:Math.ceil(annual*part),apps:0,injuries:0};
+  }
   const extras=offerExtras(proposal);
   const oldExtras=offerExtras(offer);
   const annual=proposal.salary+extras.annual;
@@ -141,5 +149,7 @@ export function negotiateTerms(offer,keys,club,player,market,budget,role){
     reasons.push('降格時の解除金条項をクラブが拒否しました');
   if(keys.includes('clean')&&!['GK','CB','SB'].includes(player.pos))
     reasons.push('想定ポジションと無失点給の条件が合いません');
-  return {proposal,reasons,summary:[...new Set(keys)].map(k=>CONTRACT_REQUESTS[k].label).join('・')};
+  const requested=[...new Set(keys)].map(k=>CONTRACT_REQUESTS[k].label);
+  if(appearanceRequest)requested.push('最低出場 年間'+appearanceRequest.annual+'試合');
+  return {proposal,reasons,summary:requested.join('・')};
 }

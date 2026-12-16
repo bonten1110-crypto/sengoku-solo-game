@@ -1,7 +1,7 @@
-import {trackDevelopment} from './growth.js?v=140';
-import {blankStats,recordAppearance} from './records.js?v=140';
-import {FORMATIONS, TACTICS, STATS} from './data.js?v=140';
-import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=140';
+import {trackDevelopment} from './growth.js?v=142';
+import {blankStats,recordAppearance} from './records.js?v=142';
+import {FORMATIONS, TACTICS, STATS} from './data.js?v=142';
+import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=142';
 
 const lanes = {GK:0,CB:1,SB:1,DM:2,CM:2,AM:3,WG:3,CF:4};
 export const fatigueOf = p => roundTo(limit(100-(p.energy??100),0,100));

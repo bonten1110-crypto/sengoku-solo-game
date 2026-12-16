@@ -166,3 +166,10 @@ details {padding-top:5px}
 .pay-ranking{width:100%;font-variant-numeric:tabular-nums}
 .pay-ranking small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .pay-ranking th:first-child,.pay-ranking td:first-child,.pay-ranking th:last-child,.pay-ranking td:last-child{white-space:nowrap}
+
+#market-activity summary .muted{margin-inline-start:6px;font-size:.82rem;font-weight:500}
+#market-activity .club-link{min-height:32px;padding-inline:2px}
+.market-activity-route{overflow-wrap:anywhere}
+
+.appearance-request{display:block;margin-top:12px}
+.appearance-request input{width:min(100%,11rem);margin-top:4px}

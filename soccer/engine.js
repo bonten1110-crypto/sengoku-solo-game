@@ -1,14 +1,15 @@
-import {settleDevelopment} from './growth.js?v=140';
-import {performanceWage,offerExtras,negotiateTerms,updateMarketValues} from './contracts.js?v=140';
-import {POSITIONS, STATS, TACTICS, TRAINING, FORMATIONS} from './data.js?v=140';
+import {settleDevelopment} from './growth.js?v=142';
+import {performanceWage,offerExtras,negotiateTerms,updateMarketValues} from './contracts.js?v=142';
+import {POSITIONS, STATS, TACTICS, TRAINING, FORMATIONS} from './data.js?v=142';
 import {
   SAVE_VERSION, ROSTER_TARGET, ROSTER_LIMIT, MIN_SALARY, FINANCES, limit, roundTo, mean, random, integer, shuffle, createWorld,
   addPerson, makeManager, clubOf, positionRating, suitability, teamRoster, salaryFor, marketValue,
   ranking, clearStanding, addToClub, initializeSeason, gameClock, formatMoney
-} from './world.js?v=140';
-import {simulateMatch, recoverTick, chooseLineup, fatigueOf} from './matches.js?v=140';
+} from './world.js?v=142';
+import {simulateMatch, recoverTick, chooseLineup, fatigueOf} from './matches.js?v=142';
 
 export {POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, clubOf, positionRating, ranking, formatMoney, marketValue};
+export const MARKET_ACTIVITY_LIMIT=15;
 
 const meanYear = FINANCES.wages;
 const income = FINANCES.distribution;
@@ -94,7 +95,7 @@ function playingOffer(g,p,c,clock=currentHalf(g)){
   const appearance=expected*safety>=minimum
     ? {season:nextSeason,min:minimum,annual,apps:0,injuries:0}
     : null;
-  return {role,appearance,expected};
+  return {role,appearance,expected,appearanceLimit:Math.floor(expected*safety)/seasonFactor};
 }
 
 function roleDescription(g,p,c){
@@ -222,6 +223,8 @@ function commitSigning(g,p,offer,clock) {
     c.bank-=offer.fee;
     if(old&&old.id!==c.id) old.bank+=offer.fee;
   }
+  const kind=old?.id===c.id?'renewal':offer.type==='loan'?'loan':'transfer';
+  logMarket(g,{kind,playerId:p.id,fromClubId:old?.id??null,toClubId:c.id});
   return c;
 }
 
@@ -519,7 +522,6 @@ function fillRosters(g,clock,yearEnd,batch) {
       }
       if(!choice)break;
       commitSigning(g,choice.p,choice.offer,clock);
-      logMarket(g,choice.p.name+'が'+c.name+'に加入。');
     }
 
   }
@@ -544,7 +546,6 @@ function tradeRound(g,clock){
     if(offer.stage!=='terms')continue;
     if(c.bank<offer.fee+offer.salary*.5)continue;
     commitSigning(g,p,offer,clock);
-    logMarket(g,p.name+'が'+c.name+'へ'+(offer.type==='loan'?'期限付き移籍。':'移籍。'));
     return;
   }
 }
@@ -579,7 +580,7 @@ function settlePeriod(g,day) {
       reason:'貸出契約の買い取り条項を行使。本人との契約交渉へ進みます。',talks:[]}:null;
   const offers=findOffers(g,p,clock);
   g.window={half:clock,day,offers:[],pendingOffers:offers,
-    growth:ownGrowth,completed:false,pitches:[],minute:0,log:[]};
+    growth:ownGrowth,completed:false,pitches:[],minute:0};
   const first=purchase??g.window.pendingOffers.shift();
   if(first){
     g.window.pendingOffers=g.window.pendingOffers.filter(o=>o.club!==first.club);
@@ -593,18 +594,19 @@ export function marketTime(minute){
   return String(hour).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
 }
 
-function logMarket(g,message){
+function logMarket(g,entry){
   const w=g.window;
   if(!w)return;
-  (w.log??=[]).unshift({time:marketTime(w.minute??0),message});
-  w.log.length=Math.min(20,w.log.length);
+  const log=g.marketActivity??=[];
+  log.unshift({season:g.season,day:w.day,time:marketTime(w.minute??0),...entry});
+  if(log.length>MARKET_ACTIVITY_LIMIT)log.length=MARKET_ACTIVITY_LIMIT;
 }
 
 function addWindowOffer(g,offer){
   const w=g.window;
   offer.deadline=Math.min(720,(w.minute??0)+integer(g,10,24)*10);
   w.offers.unshift(offer);
-  logMarket(g,g.clubs[offer.club].name+'からオファー。');
+  logMarket(g,{kind:'offer',playerId:g.userId,toClubId:offer.club});
 }
 
 export function advanceMarket(g,steps=1){
@@ -620,7 +622,7 @@ export function advanceMarket(g,steps=1){
         offer.stage='withdrawn';
         offer.talks??=[];
         offer.talks.push(vacated?'返答期限を過ぎたため、提示を取り下げました。':'他の補強で登録枠が埋まったため、提示を取り下げました。');
-        logMarket(g,buyer.name+'がオファーを取り下げ。');
+        logMarket(g,{kind:'withdrawn',playerId:p.id,toClubId:buyer.id});
       }else if(offer.stage==='clubs')sellerDecision(g,p,offer);
     }
     if(w.minute%20===0)tradeRound(g,w.half);
@@ -691,6 +693,11 @@ function sellerDecision(g,p,offer){
 
 export function migrateCareer(g){
   g.history=g.history.slice(0,1);
+  if(!g.marketActivity&&g.window?.log){
+    g.marketActivity=g.window.log.slice(0,MARKET_ACTIVITY_LIMIT)
+      .map(entry=>({season:g.season,day:g.window.day,...entry}));
+    delete g.window.log;
+  }
   if(!g.ledger){
     if(g.season>1||g.clubs.some(c=>c.table.p))g.legacyRecords=true;
     g.ledger={};
@@ -755,7 +762,6 @@ export function acceptOffer(g,id) {
   w.completed=true;
   offer.stage='signed';
   for(const other of w.offers)if(other!==offer&&['clubs','terms'].includes(other.stage))other.stage='withdrawn';
-  logMarket(g,club.name+'との移籍・契約が成立。');
   notify(g,club.name+'と'+(offer.type==='loan'?'期限付き移籍':'完全契約')+'の合意に達しました。');
   return true;
 }
@@ -773,12 +779,22 @@ export function requestContractLoan(g){
   return 'レンタル希望を正式に提出しました。他クラブへ売り込めます。';
 }
 
-export function counterOffer(g,id,conditions) {
+export function counterOffer(g,id,conditions,minimumGames='') {
   const offer=g.window?.offers.find(o=>o.id===id);
   if(!offer||offer.stage!=='terms'||offer.counter>=3||g.window.completed||offer.type==='loan') return false;
   const c=g.clubs[offer.club],p=activePlayer(g);
   const keys=Array.isArray(conditions)?conditions:[conditions];
-  const decision=negotiateTerms(offer,keys,c,p,marketValue(p,clubOf(g,p)),clubBudget(g,c),roleDescription(g,p,c));
+  const clock=g.window.half;
+  const plan=playingOffer(g,p,c,clock);
+  const requested=String(minimumGames??'').trim();
+  let appearanceRequest=null;
+  if(requested){
+    const annual=Number(requested);
+    if(!/^\d+$/.test(requested)||annual<1||annual>38)throw new Error('最低出場試合数は1〜38の整数で入力してください。');
+    appearanceRequest={annual,limit:Math.max(plan.appearanceLimit,offer.appearance?.annual??0),
+      season:Math.floor(clock/2)+1,part:clock%2?.5:1};
+  }
+  const decision=negotiateTerms(offer,keys,c,p,marketValue(p,clubOf(g,p)),clubBudget(g,c),plan.role,appearanceRequest);
   if(decision.invalid)throw new Error(decision.invalid);
   const {proposal,reasons,summary}=decision;
   offer.talks??=[];
@@ -789,7 +805,7 @@ export function counterOffer(g,id,conditions) {
     offer.personalBreak=true;
     offer.counterText='クラブの返答　'+reasons.join('。')+'。交渉は破談となりました。';
   }else{
-    Object.assign(offer,{years:proposal.years,salary:proposal.salary,startBonus:proposal.startBonus,clauses:proposal.clauses});
+    Object.assign(offer,{years:proposal.years,salary:proposal.salary,startBonus:proposal.startBonus,clauses:proposal.clauses,appearance:proposal.appearance});
     offer.counterText='クラブが提示した要求をすべて受け入れました。';
   }
   offer.talks.push(offer.counterText);

@@ -1,5 +1,5 @@
-import {GROWTH,PROFILE,STATS,TRAINING} from './data.js?v=140';
-import {limit,random,roundTo,teamRoster,pairKey} from './world.js?v=140';
+import {GROWTH,PROFILE,STATS,TRAINING} from './data.js?v=142';
+import {limit,random,roundTo,teamRoster,pairKey} from './world.js?v=142';
 
 const attributes=Object.keys(STATS);
 const physical=new Set(['speed','acceleration','agility','stamina','jump','strength']);

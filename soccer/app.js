@@ -1,19 +1,19 @@
-import {STYLES, POLICIES, PRIORITIES, RECRUIT, SALES, SPEND} from './data.js?v=140';
+import {STYLES, POLICIES, PRIORITIES, RECRUIT, SALES, SPEND} from './data.js?v=142';
 import {
   POSITIONS, STATS, TACTICS, TRAINING, SAVE_VERSION, activePlayer, advance, acceptInitial, acceptOffer,
-  closeWindow, advanceMarket, marketTime, nextEvent, retireUser, counterOffer, pitch, startCareer, setTraining, speakToManager,
+  closeWindow, advanceMarket, marketTime, MARKET_ACTIVITY_LIMIT, nextEvent, retireUser, counterOffer, pitch, startCareer, setTraining, speakToManager,
   buyCareerService, currentHalf, clubOf, marketValue, positionRating, publicClubSummary, ranking, formatMoney,
   migrateCareer, clubBudget, depthChart, resolveClubOffer, forecast, upcomingPair, canRequestLoan, requestContractLoan
-} from './engine.js?v=140';
-import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=140';
+} from './engine.js?v=142';
+import {upgradeClubNames, clubReputation, teamRoster} from './world.js?v=142';
 
-import {FIELDS, RANK_METRICS, careerFor, careerYears, leaderboard, average, rate, ratingBand} from './records.js?v=140';
-import {CONSULT_TOPICS, managerReply} from './consult.js?v=140';
-import {guide} from './guide.js?v=140';
+import {FIELDS, RANK_METRICS, careerFor, careerYears, leaderboard, average, rate, ratingBand} from './records.js?v=142';
+import {CONSULT_TOPICS, managerReply} from './consult.js?v=142';
+import {guide} from './guide.js?v=142';
 
-import {CONTRACT_REQUESTS, contractLabels} from './contracts.js?v=140';
+import {CONTRACT_REQUESTS, contractLabels} from './contracts.js?v=142';
 
-import {fatigueOf} from './matches.js?v=140';
+import {fatigueOf} from './matches.js?v=142';
 
 const KEY='club-career.soccer.solo.v01';
 const storeName='career';
@@ -33,6 +33,7 @@ let recordDivision=null;
 let recordCompetition=0;
 let recordMetric='goals';
 let recordMode='results';
+let marketActivityOpen=false;
 let payDivision=0,payAge='',payPosition='';
 let notice='';
 let error=false;
@@ -272,13 +273,18 @@ popup.addEventListener('click',event=>{
 
 function negotiationForm(offer){
   const c=game.clubs[offer.club];
-  return '<h3>'+clubButton(c)+'</h3><p>現在の提案　年俸 '+formatMoney(offer.salary)+' ／ '+offer.years+'年</p>'+
+  const currentGames=contractLabels(offer).find(([label])=>label==='最低出場数')?.[1];
+  return '<h3>'+clubButton(c)+'</h3><p>現在の提案　年俸 '+formatMoney(offer.salary)+' ／ '+offer.years+'年'+
+    (currentGames?' ／ 最低出場 '+words(currentGames):'')+'</p>'+
     '<p class="notice error">要求を一つでも拒否された場合、このオファーは破談になり、元の条件も失効します。</p>'+
     '<form id="contract-request"><input type="hidden" name="offer-id" value="'+words(offer.id)+'"><fieldset class="terms-list"><legend>要求する条件</legend>'+
     Object.entries(CONTRACT_REQUESTS).filter(([k])=>!(k==='longer'&&offer.years>=4||k==='shorter'&&offer.years<=1||
       k==='clean'&&!['GK','CB','SB'].includes(activePlayer(game).pos))).map(([k,row])=>
       '<label><input name="requirement" type="checkbox" value="'+k+'"> '+words(row.label)+'</label>').join('')+
-    '</fieldset><div class="button-row"><button type="submit" class="primary">この条件をクラブに要求する</button></div></form>';
+    '</fieldset><label class="appearance-request">最低出場試合数（1シーズン）'+
+    '<input type="number" name="minimum-games" min="1" max="38" step="1" inputmode="numeric" placeholder="例 10" aria-describedby="minimum-games-help"></label>'+
+    '<p id="minimum-games-help" class="muted">リーグ戦とカップ戦の合計。シーズン途中の契約は今季残り分を半分にし、端数は切り上げます。</p>'+
+    '<div class="button-row"><button type="submit" class="primary">この条件をクラブに要求する</button></div></form>';
 }
 
 async function clearSolo(){
@@ -292,7 +298,7 @@ async function clearSolo(){
     transaction.onabort=()=>reject(transaction.error);
   });
   game=null;tab='home';division=null;selectedClub=null;viewedPlayer=null;
-  recordSeason=null;recordDivision=null;recordCompetition=0;recordMetric='goals';startingPos='CF';
+  recordSeason=null;recordDivision=null;recordCompetition=0;recordMetric='goals';startingPos='CF';marketActivityOpen=false;
   trail.length=0;popupRoute=null;storageWarning='';
   setNotice('ソロセーブを削除しました。シーズン0から始められます。');
 }
@@ -632,6 +638,34 @@ function clubView(){
     }).join(''):'<p class="muted">所属選手はいません。</p>')+'</section>';
 }
 
+function marketActivityView(){
+  const entries=(game.marketActivity??[]).slice(0,MARKET_ACTIVITY_LIMIT);
+  if(!entries.length)return '';
+  const team=id=>id==null?'無所属':game.clubs[id]?clubButton(game.clubs[id]):'クラブ不明';
+  return '<details id="market-activity" class="panel"'+(marketActivityOpen?' open':'')+'>'+
+    '<summary>移籍市場の動き <span class="muted">直近'+entries.length+'件</span></summary><ul class="list">'+
+    entries.map(entry=>{
+      const player=game.players[entry.playerId]??game.cpuArchive?.find(p=>p.id===entry.playerId);
+      const person=player?personButton(player):'選手';
+      const destination=team(entry.toClubId);
+      let content;
+      switch(entry.kind){
+        case 'transfer':
+        case 'loan':
+          content=person+' <span class="muted">'+(entry.kind==='loan'?'期限付き移籍':entry.fromClubId==null?'加入':'完全移籍')+
+            '</span><div class="market-activity-route">'+team(entry.fromClubId)+' → '+destination+'</div>';
+          break;
+        case 'renewal': content=person+'　'+destination+'で契約更新';break;
+        case 'offer': content=destination+'から'+person+'にオファー';break;
+        case 'withdrawn': content=destination+'が'+person+'へのオファーを取り下げ';break;
+        default: content=words(entry.message);
+      }
+      const label=entry.season?'シーズン'+entry.season+(entry.day===1?' 前半終了':' シーズン末')+'　':'';
+      return '<li><small class="muted">'+words(label)+'<time>'+words(entry.time)+'</time></small>'+
+        '<div>'+content+'</div></li>';
+    }).join('')+'</ul></details>';
+}
+
 function marketView(p){
   const w=game.window;
   const c=clubOf(game,p);
@@ -642,7 +676,7 @@ function marketView(p){
     (p.loan?'<p class="notice">レンタル元 '+words(game.clubs[p.loan.from].name)+'</p>':'')+
     (p.contract&&contractLabels(p.contract).length?'<details><summary>現在の契約条項</summary><ul class="list">'+
     contractLabels(p.contract).map(([label,val])=>'<li>'+words(label)+'　'+words(val)+'</li>').join('')+'</ul></details>':'')+'</section>';
-  if(!w) return title+'<section class="panel"><p class="muted">移籍市場は1日目と2日目の19:00に開きます。</p></section>';
+  if(!w) return title+'<section class="panel"><p class="muted">移籍市場は1日目と2日目の19:00に開きます。</p></section>'+marketActivityView();
   const growth=w.growth;
   const marketOpen=(w.minute??0)<710;
   return title+(canRequestLoan(p,w.half)?'<section class="panel">'+button('contract-loan','出場不足条項でレンタル希望を提出')+'</section>':'')+'<section class="panel next turn"><div><p class="small-label">移籍期間 '+marketTime(w.minute??0)+' ／ 締切 07:00</p><h2>'+
@@ -650,9 +684,7 @@ function marketView(p){
     (w.completed?'契約が成立しました。':'オファーは本人の承諾で成立します。')+'</p></div>'+
     '<div class="button-row">'+(marketOpen?button('market-tick','10分進める','primary')+
       button('market-hour','1時間進める'):'')+button('close-window','移籍期間を終える')+'</div></section>'+
-    (w.log?.length?'<section class="panel"><h2>移籍市場の動き</h2><ul class="list">'+
-      w.log.map(entry=>'<li><time>'+words(entry.time)+'</time>　'+words(entry.message)+'</li>').join('')+
-      '</ul></section>':'')+
+    marketActivityView()+
     '<section class="panel"><h2>半シーズンの成長</h2>'+
     (growth?'<p class="muted">重点 '+words(growth.focus)+'　出場 '+growth.minutes+'分'+
       (growth.partner?'　練習で好連携 '+words(growth.partner):'')+'</p>':'')+
@@ -682,6 +714,8 @@ function newsView(){
 }
 
 function render() {
+  const activity=app.querySelector('#market-activity');
+  if(activity)marketActivityOpen=activity.open;
   try{renderPage(activePlayer(game));}finally{
     if(trail.length)app.insertAdjacentHTML('beforeend',button('back','← 戻る','sticky-back'));
   }
@@ -874,7 +908,7 @@ popup.addEventListener('submit',async event=>{
   if(busy)return;
   const data=new FormData(event.target);
   try{
-    if(counterOffer(game,data.get('offer-id'),data.getAll('requirement'))){
+    if(counterOffer(game,data.get('offer-id'),data.getAll('requirement'),data.get('minimum-games'))){
       popup.close();
       await saveAndRender();
     }
