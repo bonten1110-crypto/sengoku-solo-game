@@ -1,5 +1,5 @@
-import {GROWTH,PROFILE,STATS,TRAINING} from './data.js?v=122';
-import {limit,random,roundTo,teamRoster,pairKey} from './world.js?v=11';
+import {GROWTH,PROFILE,STATS,TRAINING} from './data.js?v=140';
+import {limit,random,roundTo,teamRoster,pairKey} from './world.js?v=140';
 
 const attributes=Object.keys(STATS);
 const physical=new Set(['speed','acceleration','agility','stamina','jump','strength']);
@@ -117,13 +117,13 @@ function development(g,p,c,day,partner){
   const readiness=limit(.77+p.energy/440,.80,1);
   const links=partner?.gain||0;
   const potential=p.talent||.65;
-  const careerCap=37+potential*37+roll(4)*36;
+  const careerCap=55+potential*44+roll(4)*42;
   const available=Math.max(0,careerCap-record.spent);
-  const ledger=2.45+2.55*practice*facility+.9*links+3.7*exposure;
+  const ledger=3.5+3.2*practice*facility+1.15*links+4.5*exposure;
   const potentialCredit=ledger*(.58+potential*.46)*curve*readiness*wave;
   const delayedTalent=roll(6)<.08;
   const quietEarly=(roll(5)<.17||delayedTalent)&&p.age<Math.round(peak+1+offset);
-  const pause=quietEarly?(delayedTalent ? .15 : .34):roll(g.season*2+day+130)<.15 ? .51 : 1;
+  const pause=quietEarly?(delayedTalent ? .25 : .49):roll(g.season*2+day+130)<.15 ? .61 : 1;
   const ceiling=attributes.map((key,i)=>Math.max(0,record.ceiling[i]-p.stats[key]));
   const role=roleWeights(p);
   const targets=focus.slice(1);
@@ -157,6 +157,12 @@ function development(g,p,c,day,partner){
   });
   const before={...p.stats};
   const deltas=allocate(p.stats,limits,weight,Math.min(available,draw+released));
+  const applied=targets.filter(key=>playing>=.35&&(role[key]||0)>=.35)
+    .sort((a,b)=>(role[b]||0)-(role[a]||0))[0];
+  if(applied){
+    const index=attributes.indexOf(applied);
+    deltas[index]+=Math.min(1,Math.max(0,ceiling[index]-deltas[index]));
+  }
   const spent=deltas.reduce((sum,x)=>sum+x,0);
   record.spent=roundTo(record.spent+spent,3);
   record.bank=roundTo(Math.max(0,record.bank-Math.max(0,spent-draw)),3);

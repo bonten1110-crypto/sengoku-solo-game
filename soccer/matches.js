@@ -1,7 +1,7 @@
-import {trackDevelopment} from './growth.js?v=11';
-import {blankStats,recordAppearance} from './records.js?v=11';
-import {FORMATIONS, TACTICS, STATS} from './data.js?v=11';
-import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=12';
+import {trackDevelopment} from './growth.js?v=140';
+import {blankStats,recordAppearance} from './records.js?v=140';
+import {FORMATIONS, TACTICS, STATS} from './data.js?v=140';
+import {random, integer, pick, limit, roundTo, mean, teamRoster, suitability, tacticRating, pairKey} from './world.js?v=140';
 
 const lanes = {GK:0,CB:1,SB:1,DM:2,CM:2,AM:3,WG:3,CF:4};
 export const fatigueOf = p => roundTo(limit(100-(p.energy??100),0,100));
@@ -9,8 +9,22 @@ export function matchStamina(p,c,minutes,role=p.pos) {
   const pace=.35+(100-p.stats.stamina)*.0038+(c.manager.tactic===2 ? .095 : 0)+(role==='WG'||role==='SB' ? .038 : 0);
   return limit(100-fatigueOf(p)*.72-minutes*pace*(role==='GK' ? .35 : 1),0,100);
 }
-export function injuryChance(fatigue,stamina) {
-  return .00065+Math.max(0,fatigue-43)*.000054+Math.max(0,34-stamina)*.000085;
+export function injuryChance(fatigue,minutes=90) {
+  const risk=fatigue<20?.03:fatigue<40?.05:fatigue<60?.08:fatigue<75?.13:fatigue<90?.20:.50;
+  return risk*limit(minutes/90,0,1);
+}
+
+export const matchFatigueGain=(work,minutes)=> (30-limit(work,1,100)/8)*limit(minutes/90,0,1);
+
+function injuryTiming(g,entry) {
+  const chance=injuryChance(entry.initialFatigue);
+  const sample=random(g);
+  entry.injuryAt=sample<chance ? entry.from+Math.floor(90*sample/chance)+1 : Infinity;
+}
+
+function injuryLength(g) {
+  const severity=random(g);
+  return severity<.85?integer(g,1,3):severity<.97?integer(g,4,9):integer(g,10,19);
 }
 const weatherNames = ['晴れ','曇り','雨','雪'];
 
@@ -21,6 +35,14 @@ function partnership(g, p, other, role, otherRole) {
   return old.kind===shape ? Math.min(4,old.value*.48) : Math.min(1.3,old.value*.16);
 }
 
+function appearancePressure(g,p,c){
+  const plan=p.loan?null:p.contract?.playing;
+  if(plan?.season!==g.season||plan.loanPause)return 0;
+  const due=Math.max(0,plan.min-plan.apps-plan.injuries);
+  const gamesLeft=Math.max(1,39-c.table.p);
+  return due===0?0:due/gamesLeft;
+}
+
 function candidate(g,p,c,pos,selected) {
   const policy=c.manager.policy;
   const preference=policy===0 ? Math.max(0,24-p.age)*.43 :
@@ -28,9 +50,16 @@ function candidate(g,p,c,pos,selected) {
     policy===2 ? (p.form-6)*2.2 : 0;
   const energyWeight=policy===3 ? .25 : .17;
   const bond=selected.reduce((best,next)=>Math.max(best,partnership(g,p,next.p,pos,next.role)),0);
+  const suitable=p.familiarity[pos]>=.50&&(pos==='GK')===(p.pos==='GK');
+  const pressure=suitable?appearancePressure(g,p,c):0;
+  const plan=p.loan?null:p.contract?.playing;
+  const pendingSmallPromise=pressure>0&&plan.min<=5&&c.table.p>=19;
+  const rotationPriority=pendingSmallPromise ?
+    limit((c.table.p-18)*.65,0,pos==='GK'?13:10) : 0;
+  const fulfillment=limit((pressure-.12)*24,0,14)+(c.table.p>=24?limit(pressure*16,0,14):0)+rotationPriority;
   const appeal=p.requested?.pos===pos && p.requested.until>=g.turn ? Math.max(0,p.form-5)*.55 : 0;
   return suitability(p,c,pos) + preference + (p.form-6)*2 -
-    (100-p.energy)*energyWeight - (p.injured>0?100:0) + bond + appeal;
+    (100-p.energy)*energyWeight - (p.injured>0?140:0) + bond + appeal + fulfillment;
 }
 
 function lineStrength(roster, formation) {
@@ -49,7 +78,7 @@ export function chooseLineup(g,c,other) {
   const used=new Set();
   const startersHelper=[];
   const starters=FORMATIONS[formation].flatMap(role=>{
-    const pool=roster.filter(p=>!used.has(p.id));
+    const pool=roster.filter(p=>!used.has(p.id)&&!p.injured);
     if(!pool.length) return [];
     const adjacent=startersHelper.slice(-4);
     const choice=pool.map(p=>({p,value:candidate(g,p,c,role,adjacent)}))
@@ -66,17 +95,14 @@ function onPitch(line,minute) {
   return line.players.filter(e=>e.from<minute&&e.to>=minute);
 }
 
-function settleSub(g,line,c,minute,margin) {
+function settleSub(g,line,c,minute,margin,forced=null) {
   if(line.subs.length>=3)return;
   const active=onPitch(line,minute);
   const pool=line.roster.filter(p=>!line.used.has(p.id)&&!p.injured);
   if(!pool.length)return;
   const choices=[];
-  for(const out of active){
+  for(const out of forced?[forced]:active){
     const stamina=matchStamina(out.p,c,minute-out.from,out.role);
-    if(!out.injury&&out.from===0&&random(g)<injuryChance(fatigueOf(out.p),stamina)){
-      out.injury=integer(g,1,3);
-    }
     if(out.role==='GK'&&!out.injury)continue;
     const outAttack=lanes[out.role]>=3;
     const edge=out.stats.goals*3+out.stats.assists*2+out.stats.chances*.55;
@@ -103,7 +129,10 @@ function settleSub(g,line,c,minute,margin) {
     if(!best)continue;
     if(!Number.isFinite(value)) value=candidate(g,best,c,role,active);
     const contrast=limit((value-candidate(g,out.p,c,out.role,active))*.27,-7,5);
-    const score=tired+plan+contrast+early-edge-form+(c.manager.policy===3?3:0)+(out.injury?60:0);
+    const availablePressure=appearancePressure(g,best,c);
+    const commitment=minute>=59&&margin>=0&&availablePressure>0
+      ? Math.min(15,availablePressure*20+(c.table.p>=19&&best.contract.playing.min<=5?5:0)) : 0;
+    const score=tired+plan+contrast+early-edge-form+commitment+(c.manager.policy===3?3:0)+(out.injury?60:0);
     choices.push({out,best,role,stamina,score,plan});
   }
   const choice=choices.sort((a,b)=>b.score-a.score)[0];
@@ -115,12 +144,15 @@ function settleSub(g,line,c,minute,margin) {
     margin<0&&plan?'反撃のため攻撃を活性化':margin>0&&plan?'リードを保つため守備を補強':'戦術とコンディションを見て交代';
   out.subReason=why;
   line.used.add(best.id);
-  line.players.push({p:best,role,from:minute,to:90,goals:0,assists:0,reads:0,stats:blankStats(),cameOnFor:why});
+  const replacement={p:best,role,from:minute,to:90,goals:0,assists:0,reads:0,stats:blankStats(),cameOnFor:why,initialFatigue:fatigueOf(best)};
+  injuryTiming(g,replacement);
+  line.players.push(replacement);
   line.subs.push({minute,out:out.p.name,in:best.name,why,club:c.id});
 }
 
 function prepareLine(g,c,other){
   const line=chooseLineup(g,c,other);
+  for(const entry of line.starters) injuryTiming(g,entry);
   return {...line,players:[...line.starters],subs:[]};
 }
 
@@ -232,6 +264,8 @@ function updateParticipants(g,line,c,won,drew,weather,big,kind,conceded) {
   for(const p of line.roster) {
     const injuredBefore=p.injured;
     if(injuredBefore>0) p.injured--;
+    const promise=p.loan?null:p.contract?.playing;
+    if(kind!==2&&promise?.season===g.season&&injuredBefore>0) promise.injuries++;
     const e=listed.get(p.id);
     let mark={minutes:0,start:false,rating:null,goals:0,assists:0,reason:'今節はローテーションでベンチ。'};
     if(!e){
@@ -254,13 +288,13 @@ function updateParticipants(g,line,c,won,drew,weather,big,kind,conceded) {
         entered:e.from,left:e.to,stamina:roundTo(matchStamina(p,c,minutes,e.role)),fatigueBefore:fatigueOf(p)};
       if(weatherFit>=7 && rating>=6.8) mark.weatherBonus=weatherNames[weather]+'でも持ち味を発揮した。';
       p.form=roundTo(p.form*.78+rating*.22,2);
-      const load=e.role==='GK' ? .57 : 1;
-      p.energy=roundTo(limit(p.energy-minutes*(.053+(100-p.stats.stamina)*.00064+(c.manager.tactic===2 ? .016 : 0))*load,0,100),2);
+      p.energy=roundTo(limit(p.energy-matchFatigueGain(p.stats.work,minutes),0,100),3);
       mark.fatigue=fatigueOf(p);
-      if(e.injury || (!injuredBefore&&random(g)<injuryChance(mark.fatigue,mark.stamina))){
-        p.injured=e.injury||integer(g,1,3);
-        mark.injury='軽い負傷。しばらく回復を優先する。';
+      if(e.injury){
+        p.injured=Math.max(1,e.injury-(p.recoveryUntil>=g.turn?1:0));
+        mark.injury='負傷で'+p.injured+'試合離脱。';
       }
+      if(kind!==2&&promise?.season===g.season&&minutes>0) promise.apps++;
       p.experience=roundTo(limit(p.experience+minutes/90*(big?1.34:1)*.21,0,100),2);
       p.familiarity[e.role]=roundTo(limit((p.familiarity[e.role]||.12)+minutes*.00029,0,1),3);
       if(p.contract){
@@ -320,10 +354,24 @@ export function simulateMatch(g,pair,kind) {
     }
   }
   timeline.sort((x,y)=>x.minute-y.minute || Number(y.kind==='attack')-Number(x.kind==='attack'));
-  for(const {minute,side,kind:eventKind} of timeline){
+  let index=0;
+  const relevantMinutes=new Set(timeline.map(e=>e.minute));
+  for(let minute=1;minute<=90;minute++){
+    if(!relevantMinutes.has(minute)&&!h.players.some(e=>e.injuryAt===minute)&&!a.players.some(e=>e.injuryAt===minute))continue;
+    for(const [line,c,margin] of [[h,home,hEvents.length-aEvents.length],[a,away,aEvents.length-hEvents.length]]){
+      for(const injured of onPitch(line,minute).filter(entry=>entry.injuryAt===minute)){
+        injured.injury=injuryLength(g);
+        if(minute<90)settleSub(g,line,c,minute,margin,injured);
+        injured.to=minute;
+        injured.subReason='負傷のため';
+      }
+    }
+    while(timeline[index]?.minute===minute){
+    const {side,kind:eventKind}=timeline[index++];
     const [line,defense,c,rival,goals,opposition]=side===0?[h,a,home,away,hEvents,aEvents]:[a,h,away,home,aEvents,hEvents];
     if(eventKind==='coach')settleSub(g,line,c,minute,goals.length-opposition.length);
     else goals.push(...attack(g,line,defense,c,rival,weather,big,side===0,minute));
+    }
   }
   const hg=hEvents.length,ag=aEvents.length;
   const tied=hg===ag;
@@ -364,11 +412,8 @@ export function simulateMatch(g,pair,kind) {
       line:line.starters.map(e=>({id:e.p.id,name:e.p.name,role:e.role,fatigue:e.initialFatigue}))}))};
 }
 
-export function recoverTick(g, overnight=false) {
+export function recoverTick(g) {
   for(const p of Object.values(g.players)) {
-    if(p.retired) continue;
-    const rates={normal:0,rest:1.6,intense:-1.1};
-    const gain=(overnight?29:4.3)+(rates[p.load]||0)+(p.recoveryUntil>=g.turn?1.3:0);
-    p.energy=roundTo(limit(p.energy+gain,0,100),2);
+    if(!p.retired) p.energy=roundTo(limit(p.energy+14,0,100),3);
   }
 }

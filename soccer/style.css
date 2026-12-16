@@ -154,3 +154,15 @@ details {padding-top:5px}
 .training-targets { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; }
 
 @media(max-width:480px) { #train-form .fields { grid-template-columns:1fr; } }
+
+.career-hero{min-height:0;align-items:center;padding-block:22px}
+.career-hero .kicker{margin-top:0}
+.hero-contract{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0 0}
+.hero-contract div{min-width:0;border-top:1px solid #c6e1d25c;padding-top:8px}
+.hero-contract dt{font-size:.78rem;color:#c6e1d2}
+.hero-contract dd{font-size:1.04rem;font-weight:700;margin:4px 0 0}
+.career-results>summary{font-size:1.12rem;font-weight:700;padding:6px 0;cursor:pointer}
+.record-tabs{margin-bottom:12px}
+.pay-ranking{width:100%;font-variant-numeric:tabular-nums}
+.pay-ranking small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.pay-ranking th:first-child,.pay-ranking td:first-child,.pay-ranking th:last-child,.pay-ranking td:last-child{white-space:nowrap}

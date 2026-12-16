@@ -1,5 +1,5 @@
-import {limit,formatMoney,positionRating} from './world.js?v=12';
-import {FIELDS} from './records.js?v=11';
+import {MIN_SALARY,limit,formatMoney,positionRating} from './world.js?v=140';
+import {FIELDS} from './records.js?v=140';
 
 const wageCaps=[12000,6500,3400,1900];
 
@@ -13,6 +13,36 @@ export function recentSeason(g,p){
   return {...totals,average:totals.rated>=3?totals.points/totals.rated/10:6.1};
 }
 
+export function updateMarketValues(g){
+  const cohorts=new Map();
+  for(const p of Object.values(g.players)){
+    if(p.retired)continue;
+    const stats=recentSeason(g,p);
+    const own=g.clubs[p.club];
+    const key=(own?.div??4)+':'+p.pos;
+    const roleImpact=p.pos==='GK'?stats.saves*.06+stats.clean*.22:
+      ['CB','DM','SB'].includes(p.pos)?stats.tackles*.028+stats.interceptions*.034+stats.clearances*.015+stats.assists*.16:
+      stats.goals*.46+stats.assists*.34+stats.chances*.02;
+    const score=stats.average+roleImpact*90/Math.max(1,stats.minutes);
+    const cohort=cohorts.get(key)??[];
+    cohort.push({p,stats,score});
+    cohorts.set(key,cohort);
+  }
+  for(const cohort of cohorts.values()){
+    const samples=cohort.filter(x=>x.stats.minutes>=450).sort((a,b)=>b.score-a.score);
+    const factors=[[0,1.9],[.10,1.41],[.33,1.10],[.75,.90],[1,.75]];
+    for(const row of cohort)row.p.valuePerformance=1;
+    for(const [rank,row] of samples.entries()){
+      const fraction=(rank+.5)/samples.length;
+      const edge=factors.findIndex(([threshold])=>threshold>=fraction);
+      const [from,maximum]=factors[edge-1], [until,minimum]=factors[edge];
+      const performance=maximum+(minimum-maximum)*(fraction-from)/(until-from);
+      const reliability=limit(row.stats.minutes/1250,0,1);
+      row.p.valuePerformance=1+(performance-1)*reliability;
+    }
+  }
+}
+
 export function performanceWage(g,p,club,base,role,{renewing=false,quality=positionRating(p)}={}){
   const stats=recentSeason(g,p);
   const use=limit(stats.minutes/2250,0,1);
@@ -24,12 +54,13 @@ export function performanceWage(g,p,club,base,role,{renewing=false,quality=posit
   const contribution=limit(use*.19+impact+rating,0,.65);
   const destination=club.nextDiv??club.div;
   const promoted=destination<club.div;
-  const stableRole=role==='先発争い'||role==='ローテーション';
+  const stableRole=['スター','主力候補','先発争い','ローテーション'].includes(role);
   const cap=wageCaps[destination-1];
   const elite=destination===1&&quality>=72&&p.totals.played>=32 ?
     Math.min(.96,(quality-72)*.068+Math.max(0,stats.average-6.1)*.17) : 0;
-  const floor=renewing&&stableRole&&stats.minutes>=1350&&destination<=club.div ? (p.contract?.salary||0) : 0;
-  const salary=limit(Math.round(Math.max(floor,base*(1+contribution+elite))/10)*10,110,cap);
+  const increase=stats.average>=7.3?.25:stats.average>=6.9?.17:stats.average>=6?.075:0;
+  const floor=renewing&&stableRole&&stats.minutes>=450&&destination<=club.div ? (p.contract?.salary||0)*(1+increase) : 0;
+  const salary=limit(Math.round(Math.max(floor,base*(1+contribution+elite))/10)*10,MIN_SALARY,cap);
   const why=[];
   if(promoted)why.push('昇格後の部を基準に査定');
   if(use>=.52)why.push('先発・出場時間を評価');
@@ -55,6 +86,9 @@ export function contractLabels(offer){
     ['得点給',c.goal],['アシスト給',c.assist],['無失点給',c.clean],
     ['昇格ボーナス',c.promotionBonus],['契約満了時ボーナス',c.loyalty],['契約解除金',c.release]
   ].filter(([,amount])=>amount).map(([label,amount])=>[label,formatMoney(amount)]);
+  if(offer.appearance?.min>0)entries.push(['最低出場数',offer.appearance.min+'試合（リーグ・カップ）']);
+  if(offer.playing?.min>0)entries.push(['最低出場数',offer.playing.apps+' / '+Math.max(0,offer.playing.min-offer.playing.injuries)+'試合']);
+  if(offer.freeTransfer)entries.push(['出場条項','移籍金なしで移籍可能']);
   if(c.promotionRaise)entries.push(['昇格時の年俸','＋'+Math.round(c.promotionRaise*100)+'%']);
   if(c.relegationRelease)entries.push(['降格時解除金',formatMoney(c.relegationRelease)]);
   if(c.loanRequest)entries.push(['出場不足時','レンタル希望を正式提出できる']);
@@ -94,7 +128,7 @@ export function negotiateTerms(offer,keys,club,player,market,budget,role){
   const annual=proposal.salary+extras.annual;
   const oldAnnual=offer.salary+oldExtras.annual;
   const increased=annual-oldAnnual+Math.max(0,extras.signing-oldExtras.signing)/proposal.years;
-  const isProspect=role==='育成枠・カップ戦候補';
+  const isProspect=role==='有望株';
   const flexibility=club.spend===0?.30:club.spend===3?.24:.18;
   if(budget.market<proposal.fee+extras.signing+annual*.5||club.bank<proposal.fee+extras.signing+annual*.5)
     reasons.push('移籍金と給与を含めた補強予算に収まりません');
